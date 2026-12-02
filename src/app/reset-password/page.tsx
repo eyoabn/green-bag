@@ -16,21 +16,37 @@ export default function ResetPasswordPage() {
   const [sessionReady, setSessionReady] = useState(false);
 
   useEffect(() => {
-    // Check if recovery session or hash is present
     const supabase = createClient();
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    let subscription: { unsubscribe: () => void } | null = null;
+
+    async function initRecoverySession() {
+      // Support PKCE recovery links (?code=...) as well as implicit hash (#access_token=...)
+      if (typeof window !== "undefined") {
+        const params = new URLSearchParams(window.location.search);
+        const code = params.get("code");
+        if (code) {
+          await supabase.auth.exchangeCodeForSession(code).catch(() => {});
+        }
+      }
+
+      const { data: { session } } = await supabase.auth.getSession();
       if (session) {
         setSessionReady(true);
-      } else {
-        // Also listen for auth state change from recovery link
-        const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-          if (event === "PASSWORD_RECOVERY" || session) {
-            setSessionReady(true);
-          }
-        });
-        return () => subscription.unsubscribe();
+        return;
       }
-    });
+
+      const { data } = supabase.auth.onAuthStateChange((event, nextSession) => {
+        if (event === "PASSWORD_RECOVERY" || nextSession) {
+          setSessionReady(true);
+        }
+      });
+      subscription = data.subscription;
+    }
+
+    initRecoverySession();
+    return () => {
+      subscription?.unsubscribe();
+    };
   }, []);
 
   const handleReset = async (e: React.FormEvent) => {
@@ -39,8 +55,8 @@ export default function ResetPasswordPage() {
     setErrorMessage("");
     setSuccessMessage("");
 
-    if (password.length < 6) {
-      setErrorMessage("Password must be at least 6 characters long.");
+    if (password.length < 8) {
+      setErrorMessage("Password must be at least 8 characters long.");
       setIsLoading(false);
       return;
     }
@@ -95,9 +111,16 @@ export default function ResetPasswordPage() {
           </div>
           <h1 className="font-serif text-3xl font-bold text-stone-900 mb-2">Set New Password</h1>
           <p className="text-xs text-stone-500">
-            Choose a strong password with at least 6 characters.
+            Choose a strong password with at least 8 characters.
           </p>
         </div>
+
+        {!sessionReady && !successMessage && (
+          <div className="mb-5 p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-center gap-2">
+            <AlertCircle size={16} className="shrink-0" />
+            <span>Open this page directly from your password reset email link. If your link expired, request a new one.</span>
+          </div>
+        )}
 
         {errorMessage && (
           <div className="mb-5 p-3.5 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
@@ -121,7 +144,7 @@ export default function ResetPasswordPage() {
             <input
               type="password"
               required
-              minLength={6}
+              minLength={8}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="w-full border border-stone-300 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-[#8C4B31]/30 bg-[#FAF7F2] text-stone-900"
@@ -136,7 +159,7 @@ export default function ResetPasswordPage() {
             <input
               type="password"
               required
-              minLength={6}
+              minLength={8}
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               className="w-full border border-stone-300 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-[#8C4B31]/30 bg-[#FAF7F2] text-stone-900"

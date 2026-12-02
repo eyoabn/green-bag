@@ -19,7 +19,10 @@ import {
   MapPin,
   Phone,
   Mail,
-  Building2
+  Building2,
+  Award,
+  Leaf,
+  Factory
 } from "lucide-react";
 
 // Dynamically import 3D Bag with zero SSR to prevent hydration issues
@@ -565,20 +568,20 @@ export default function HomeClient({
           </div>
 
           {/* Desktop Rich Editorial 2-Column Tracks */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-14">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-8 mb-12 lg:mb-14">
             
             {/* Track 1: In-Person Addis Ababa Studio */}
-            <div className="group rounded-3xl bg-white border border-stone-200/90 overflow-hidden shadow-xs hover:shadow-xl hover:border-stone-300 transition-all duration-300 flex flex-col justify-between">
+            <div className="group rounded-3xl bg-white border border-stone-200/90 overflow-hidden shadow-xs md:hover:shadow-xl md:hover:border-stone-300 transition-all duration-300 flex flex-col justify-between">
               <div>
                 {/* Visual Header with Real Studio Photography */}
-                <div className="relative h-60 w-full overflow-hidden bg-stone-200">
+                <div className="relative h-60 md:h-72 w-full overflow-hidden bg-stone-200">
                   <Image
                     src="/images/photo_2_2026-09-05_00-36-02.jpg"
                     alt="Artisans at work in Addis Ababa studio"
                     fill
                     className="object-cover group-hover:scale-105 transition-transform duration-500"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-stone-950/80 via-stone-950/20 to-transparent" />
+                  <div className="absolute inset-0 bg-gradient-to-b from-black/40 via-stone-950/15 to-stone-950/85" />
                   
                   {/* Floating Badges */}
                   <div className="absolute top-4 left-4 flex flex-wrap items-center gap-2">
@@ -639,17 +642,17 @@ export default function HomeClient({
             </div>
 
             {/* Track 2: LiveKit Interactive WebRTC Masterclass */}
-            <div className="group rounded-3xl bg-white border border-stone-200/90 overflow-hidden shadow-xs hover:shadow-xl hover:border-stone-300 transition-all duration-300 flex flex-col justify-between">
+            <div className="group rounded-3xl bg-white border border-stone-200/90 overflow-hidden shadow-xs md:hover:shadow-xl md:hover:border-stone-300 transition-all duration-300 flex flex-col justify-between">
               <div>
                 {/* Visual Header with Real Workshop Setup */}
-                <div className="relative h-60 w-full overflow-hidden bg-stone-200">
+                <div className="relative h-60 md:h-72 w-full overflow-hidden bg-stone-200">
                   <Image
                     src="/images/photo_1_2026-09-05_00-36-02.jpg"
                     alt="LiveKit interactive workshop broadcast"
                     fill
                     className="object-cover group-hover:scale-105 transition-transform duration-500"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-stone-950/80 via-stone-950/20 to-transparent" />
+                  <div className="absolute inset-0 bg-gradient-to-b from-black/40 via-stone-950/15 to-stone-950/85" />
                   
                   {/* Floating Badges */}
                   <div className="absolute top-4 left-4 flex flex-wrap items-center gap-2">
@@ -800,7 +803,7 @@ export default function HomeClient({
                           
                           <Link 
                             href="/learn/schedule"
-                            className="btn-primary touch-target text-xs py-2.5 px-6 shadow-sm hover:shadow-md"
+                            className="btn-primary touch-target inline-flex items-center justify-center gap-2 rounded-full text-xs py-2.5 px-6 shadow-sm hover:shadow-md shrink-0"
                           >
                             <span>{t.academy_register_btn}</span>
                             <ArrowRight size={13} />
@@ -817,22 +820,22 @@ export default function HomeClient({
               )}
 
               {/* Guild Guarantee Banner */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-stone-100 text-xs text-stone-600">
-                <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-full bg-[#1E3B2E]/10 text-[#1E3B2E] flex items-center justify-center font-bold text-xs shrink-0">
-                    ✓
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-5 border-t border-stone-100 text-xs text-stone-600">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-full bg-[#1E3B2E]/10 text-[#1E3B2E] flex items-center justify-center shrink-0">
+                    <Award size={16} />
                   </div>
                   <span><strong>Guild Certification:</strong> Recognized by Ethiopian packaging guilds</span>
                 </div>
-                <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-full bg-[#8C4B31]/10 text-[#8C4B31] flex items-center justify-center font-bold text-xs shrink-0">
-                    🌿
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-full bg-[#8C4B31]/10 text-[#8C4B31] flex items-center justify-center shrink-0">
+                    <Leaf size={16} />
                   </div>
                   <span><strong>100% Eco-Kraft:</strong> Biodegradable materials & soy-based inks</span>
                 </div>
-                <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-full bg-amber-500/10 text-amber-800 flex items-center justify-center font-bold text-xs shrink-0">
-                    🏭
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-full bg-amber-500/10 text-amber-800 flex items-center justify-center shrink-0">
+                    <Factory size={16} />
                   </div>
                   <span><strong>Factory Readiness:</strong> Direct pathways to commercial production</span>
                 </div>

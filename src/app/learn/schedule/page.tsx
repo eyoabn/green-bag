@@ -442,7 +442,7 @@ export default function SchedulePage() {
                       </div>
 
                       <div className="text-right">
-                        <span className="font-serif text-2xl font-bold text-[#8C4B31]">{session.price} ETB</span>
+                        <span className="font-serif text-2xl font-bold text-[#8C4B31]">{Number(session.price || 0).toLocaleString()} ETB</span>
                       </div>
                     </div>
 
@@ -494,7 +494,7 @@ export default function SchedulePage() {
                         setReceiptFile(null);
                         setErrorMessage(null);
                       }}
-                      className="btn-primary text-xs font-bold px-6 py-2.5 flex items-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="btn-primary rounded-full text-xs font-bold px-6 py-2.5 inline-flex items-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <span>{session.isFull ? "Fully Booked" : "Register"}</span>
                       <ArrowRight size={14} />

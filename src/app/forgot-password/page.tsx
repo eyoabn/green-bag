@@ -34,7 +34,10 @@ export default function ForgotPasswordPage() {
       const data = await res.json().catch(() => null);
 
       if (res.ok && data?.success) {
-        setSuccessMessage(data.message || "Password reset instructions have been dispatched to your email.");
+        setSuccessMessage(
+          data.message ||
+            "Your password reset request has been sent to our administrators. A reset link will be sent to your email."
+        );
       } else {
         setErrorMessage(data?.error || "Unable to request password reset. Please try again.");
       }
@@ -58,7 +61,7 @@ export default function ForgotPasswordPage() {
           </div>
           <h1 className="font-serif text-3xl font-bold text-stone-900 mb-2">Reset Password</h1>
           <p className="text-xs text-stone-500">
-            Enter your registered email address and we will dispatch password recovery instructions.
+            Enter your registered email address. Your request will be sent to an administrator to dispatch a reset link to your email.
           </p>
         </div>
 

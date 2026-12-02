@@ -1,19 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/utils/supabase/server";
+import { pool } from "@/utils/db";
 import { checkRateLimit } from "@/utils/rateLimit";
-
-function getTrustedSiteOrigin(request: NextRequest): string {
-  const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim();
-  if (configured) {
-    try {
-      const parsed = new URL(configured);
-      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
-        return parsed.origin;
-      }
-    } catch {}
-  }
-  return request.nextUrl.origin;
-}
+import { notifyAdmins } from "@/utils/notifications";
+import { logAuditEvent } from "@/utils/audit";
 
 export async function POST(request: NextRequest) {
   const rl = await checkRateLimit(request, { limit: 5, windowMs: 60000, prefix: "auth:forgot" });
@@ -39,35 +28,52 @@ export async function POST(request: NextRequest) {
       windowMs: 60000,
       prefix: "auth:forgot:acct",
       identifier: trimmedEmail,
-      accountOnly: true,
     });
     if (!acctRl.allowed && acctRl.response) {
       return acctRl.response;
     }
 
-    const supabase = await createClient();
+    // Look up matching active profile (never leak existence to caller)
+    const { rows: profRows } = await pool.query(
+      `SELECT id, full_name, email, is_active
+       FROM public.profiles
+       WHERE LOWER(email) = $1
+       LIMIT 1`,
+      [trimmedEmail]
+    );
 
-    // Never trust client-supplied Origin header to prevent password-reset link poisoning
-    const origin = getTrustedSiteOrigin(request);
-    const redirectTo = `${origin}/reset-password`;
-
-    const { error } = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
-      redirectTo,
-    });
-
-    if (error) {
-      console.warn("Supabase resetPasswordForEmail warning:", error.message);
-      if (error.status === 429) {
-        return NextResponse.json(
-          { error: "Too many reset attempts. Please wait a few minutes before trying again." },
-          { status: 429 }
+    const profile = profRows[0];
+    if (profile && profile.is_active !== false) {
+      try {
+        await pool.query(
+          `INSERT INTO public.password_reset_requests (user_id, email, status)
+           VALUES ($1, $2, 'pending')`,
+          [profile.id, trimmedEmail]
         );
+      } catch (tableErr) {
+        // Fallback if migration hasn't been applied yet: admin still receives notification
+        console.warn("password_reset_requests insert skipped:", tableErr);
       }
+
+      await notifyAdmins({
+        title: "Password Reset Requested",
+        body: `${profile.full_name || trimmedEmail} (${trimmedEmail}) requested a password reset link. Review in Users & Staff to send their recovery link.`,
+        link: "/admin/users",
+      });
+
+      await logAuditEvent({
+        actorId: profile.id,
+        action: "AUTH_PASSWORD_RESET_REQUESTED",
+        entity: "profiles",
+        entityId: profile.id,
+        metadata: { email: trimmedEmail },
+      });
     }
 
     return NextResponse.json({
       success: true,
-      message: "If an account exists for this email, password reset instructions have been dispatched.",
+      message:
+        "If an account exists for this email, your password reset request has been forwarded to an administrator. Once approved, the reset link will be sent to your email.",
     });
   } catch (err: any) {
     console.error("Forgot password API error:", err);

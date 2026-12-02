@@ -10,7 +10,10 @@ import {
   AlertCircle, 
   Lock,
   Power,
-  Trash2
+  Trash2,
+  KeyRound,
+  Mail,
+  Copy
 } from "lucide-react";
 import { getCurrentUser, AppUser } from "@/utils/auth";
 import DataTable, { DataTableColumn } from "@/components/DataTable";
@@ -25,6 +28,22 @@ type PlatformUser = {
   is_active: boolean;
 };
 
+type PasswordResetRequestItem = {
+  id: string;
+  user_id: string | null;
+  email: string;
+  full_name?: string;
+  role?: string;
+  created_at: string;
+};
+
+type GeneratedResetResult = {
+  email: string;
+  actionLink: string;
+  emailSent: boolean;
+  emailWarning?: string | null;
+};
+
 export default function AdminUsersPage() {
   const [currentUser, setCurrentUser] = useState<AppUser | null>(null);
   const [users, setUsers] = useState<PlatformUser[]>([]);
@@ -35,6 +54,10 @@ export default function AdminUsersPage() {
   const [isError, setIsError] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [actionSuccess, setActionSuccess] = useState("");
+  const [resetRequests, setResetRequests] = useState<PasswordResetRequestItem[]>([]);
+  const [sendingResetFor, setSendingResetFor] = useState<string | null>(null);
+  const [generatedReset, setGeneratedReset] = useState<GeneratedResetResult | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
   
   // Filter states
   const [searchTerm, setSearchTerm] = useState("");
@@ -83,9 +106,73 @@ export default function AdminUsersPage() {
     }
   }, [page, roleFilter, activeFilter, searchTerm]);
 
+  const fetchResetRequests = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/password-resets");
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        setResetRequests(data.requests || []);
+      }
+    } catch {}
+  }, []);
+
   useEffect(() => {
     fetchUsers();
   }, [fetchUsers]);
+
+  useEffect(() => {
+    fetchResetRequests();
+  }, [fetchResetRequests]);
+
+  const handleSendResetLink = async (params: { requestId?: string; userId?: string; email: string }) => {
+    const key = params.requestId || params.userId || params.email;
+    setSendingResetFor(key);
+    setActionSuccess("");
+    setCopiedLink(false);
+
+    try {
+      const res = await fetch("/api/admin/password-resets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(params),
+      });
+      const data = await res.json().catch(() => null);
+
+      if (res.ok && data?.success) {
+        setGeneratedReset({
+          email: data.email,
+          actionLink: data.actionLink,
+          emailSent: Boolean(data.emailSent),
+          emailWarning: data.emailWarning || null,
+        });
+        setActionSuccess(
+          data.emailSent
+            ? `Password reset link sent to ${data.email}.`
+            : `Recovery link generated for ${data.email}. Use the email or copy button below to send it.`
+        );
+        fetchResetRequests();
+      } else {
+        alert(data?.error || "Failed to generate password reset link.");
+      }
+    } catch (err: any) {
+      alert(err?.message || "Failed to send password reset link.");
+    } finally {
+      setSendingResetFor(null);
+    }
+  };
+
+  const handleDismissResetRequest = async (requestId: string) => {
+    try {
+      const res = await fetch("/api/admin/password-resets", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ requestId }),
+      });
+      if (res.ok) {
+        setResetRequests((prev) => prev.filter((r) => r.id !== requestId));
+      }
+    } catch {}
+  };
 
   const handleRoleChange = async (userId: string, newRole: "admin" | "teacher" | "customer") => {
     if (currentUser?.id === userId && newRole !== "admin") {
@@ -310,6 +397,15 @@ export default function AdminUsersPage() {
         return (
           <div className="flex items-center gap-2">
             <button
+              onClick={() => handleSendResetLink({ userId: user.id, email: user.email })}
+              disabled={sendingResetFor === user.id}
+              title={`Send password reset link to ${user.email}`}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-[#1E3B2E] bg-stone-100 hover:bg-[#1E3B2E] hover:text-white border border-stone-200 transition-all cursor-pointer disabled:opacity-50"
+            >
+              <KeyRound size={13} />
+              <span>{sendingResetFor === user.id ? "Sending..." : "Reset Link"}</span>
+            </button>
+            <button
               onClick={() => handleDeleteUser(user)}
               disabled={isSelf}
               title={isSelf ? "You cannot delete your own admin account" : `Permanently delete user ${user.full_name}`}
@@ -362,6 +458,121 @@ export default function AdminUsersPage() {
         <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center gap-3 text-emerald-900 text-xs font-semibold animate-in fade-in">
           <Check size={16} className="text-emerald-600 shrink-0" />
           <span>{actionSuccess}</span>
+        </div>
+      )}
+
+      {/* Generated Recovery Link Banner */}
+      {generatedReset && (
+        <div className="p-4 sm:p-5 rounded-2xl bg-amber-50 border border-amber-200 space-y-3">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-xs font-bold text-amber-950">
+                Recovery Link Ready for {generatedReset.email}
+              </p>
+              <p className="text-[11px] text-amber-800 mt-0.5">
+                {generatedReset.emailSent
+                  ? "Automatic email was dispatched via Supabase Auth. You can also copy or email the link directly below."
+                  : `Automatic email could not be sent (${generatedReset.emailWarning || "SMTP not configured"}). Send this link to the customer's email:`}
+              </p>
+            </div>
+            <button
+              onClick={() => setGeneratedReset(null)}
+              className="p-1 rounded-full hover:bg-amber-100 text-amber-700 cursor-pointer"
+            >
+              <X size={15} />
+            </button>
+          </div>
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <input
+              type="text"
+              readOnly
+              value={generatedReset.actionLink}
+              className="flex-1 px-3 py-2 rounded-xl bg-white border border-amber-300 text-[11px] font-mono text-stone-700"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard?.writeText(generatedReset.actionLink);
+                setCopiedLink(true);
+                setTimeout(() => setCopiedLink(false), 2500);
+              }}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-white hover:bg-stone-50 border border-amber-300 text-xs font-bold text-stone-800 cursor-pointer shrink-0"
+            >
+              {copiedLink ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}
+              <span>{copiedLink ? "Copied" : "Copy Link"}</span>
+            </button>
+            <a
+              href={`mailto:${encodeURIComponent(generatedReset.email)}?subject=${encodeURIComponent("Arenguade Password Reset Link")}&body=${encodeURIComponent(`Hello,\n\nUse the following link to reset your Ethiopia Arenguade account password:\n\n${generatedReset.actionLink}\n`)}`}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#1E3B2E] hover:bg-[#8C4B31] text-white text-xs font-bold shrink-0"
+            >
+              <Mail size={14} />
+              <span>Send via Email</span>
+            </a>
+          </div>
+        </div>
+      )}
+
+      {/* Pending Password Reset Requests Queue */}
+      {resetRequests.length > 0 && (
+        <div className="bg-white rounded-3xl border border-amber-200/90 p-5 sm:p-6 shadow-xs space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center">
+                <KeyRound size={16} />
+              </div>
+              <div>
+                <h2 className="font-serif text-base font-bold text-stone-900">
+                  Pending Password Reset Requests ({resetRequests.length})
+                </h2>
+                <p className="text-[11px] text-stone-500">
+                  Customers awaiting a password recovery link sent to their email.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="divide-y divide-stone-100">
+            {resetRequests.map((req) => (
+              <div
+                key={req.id}
+                className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div>
+                  <p className="text-xs font-bold text-stone-900">
+                    {req.full_name || req.email}{" "}
+                    <span className="font-normal text-stone-500">({req.email})</span>
+                  </p>
+                  <p className="text-[11px] text-stone-400">
+                    Requested {new Date(req.created_at).toLocaleString()}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={sendingResetFor === req.id}
+                    onClick={() =>
+                      handleSendResetLink({
+                        requestId: req.id,
+                        userId: req.user_id || undefined,
+                        email: req.email,
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1E3B2E] hover:bg-[#8C4B31] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    <Mail size={13} />
+                    <span>{sendingResetFor === req.id ? "Generating..." : "Send Reset Link"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDismissResetRequest(req.id)}
+                    className="px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-600 text-xs font-semibold cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

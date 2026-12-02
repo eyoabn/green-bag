@@ -90,38 +90,60 @@ export async function POST(request: NextRequest) {
     const origin = getTrustedSiteOrigin(request);
     const redirectTo = `${origin}/reset-password`;
 
-    const adminClient = createAdminClient();
-    const { data: linkData, error: linkErr } = await adminClient.auth.admin.generateLink({
-      type: "recovery",
-      email: targetEmail,
-      options: { redirectTo },
-    });
+    let actionLink: string | null = null;
+    let linkWarning: string | null = null;
 
-    if (linkErr || !linkData?.properties?.action_link) {
-      console.error("Admin generateLink error:", linkErr?.message);
-      return NextResponse.json(
-        { error: linkErr?.message || "Failed to generate password recovery link." },
-        { status: 500 }
-      );
+    // 1. Try generating a direct copyable recovery link if SUPABASE_SERVICE_ROLE_KEY is valid
+    try {
+      const adminClient = createAdminClient();
+      const { data: linkData, error: linkErr } = await adminClient.auth.admin.generateLink({
+        type: "recovery",
+        email: targetEmail,
+        options: { redirectTo },
+      });
+
+      if (!linkErr && linkData?.properties?.action_link) {
+        actionLink = linkData.properties.action_link;
+      } else {
+        linkWarning = linkErr?.message || "Direct link generation unavailable.";
+        console.warn("Admin generateLink unavailable, falling back to resetPasswordForEmail:", linkWarning);
+      }
+    } catch (linkEx: any) {
+      linkWarning = linkEx?.message || "Service role key unavailable.";
+      console.warn("Admin generateLink exception, falling back to resetPasswordForEmail:", linkWarning);
     }
 
-    const actionLink = linkData.properties.action_link;
-
-    // Also trigger Supabase Auth recovery email dispatch to the customer's inbox
+    // 2. If direct link generation failed (e.g. invalid/missing SUPABASE_SERVICE_ROLE_KEY),
+    // dispatch the official Supabase Auth recovery email using the anon server client
+    // so we don't abort with 500 or overwrite an active generateLink recovery token.
     let emailSent = false;
     let emailWarning: string | null = null;
-    try {
-      const supabase = await createClient();
-      const { error: mailErr } = await supabase.auth.resetPasswordForEmail(targetEmail, {
-        redirectTo,
-      });
-      if (!mailErr) {
-        emailSent = true;
-      } else {
-        emailWarning = mailErr.message;
+    if (!actionLink) {
+      try {
+        const supabase = await createClient();
+        const { error: mailErr } = await supabase.auth.resetPasswordForEmail(targetEmail, {
+          redirectTo,
+        });
+        if (!mailErr) {
+          emailSent = true;
+        } else {
+          emailWarning = mailErr.message;
+        }
+      } catch (mailEx: any) {
+        emailWarning = mailEx?.message || "Email dispatch failed";
       }
-    } catch (mailEx: any) {
-      emailWarning = mailEx?.message || "Email dispatch skipped";
+    }
+
+    if (!actionLink && !emailSent) {
+      const combinedErr = [linkWarning, emailWarning].filter(Boolean).join(" | ");
+      return NextResponse.json(
+        {
+          error:
+            combinedErr ||
+            "Unable to send password recovery link. Check SUPABASE_SERVICE_ROLE_KEY and Supabase email settings.",
+        },
+        { status: 500 }
+      );
     }
 
     // Mark matching pending request(s) as sent
@@ -148,7 +170,7 @@ export async function POST(request: NextRequest) {
       action: "ADMIN_SEND_PASSWORD_RESET",
       entity: "profiles",
       entityId: targetUserId || targetEmail,
-      metadata: { email: targetEmail, emailSent, emailWarning },
+      metadata: { email: targetEmail, emailSent, emailWarning, hasActionLink: Boolean(actionLink), linkWarning },
     });
 
     return NextResponse.json({
@@ -157,6 +179,7 @@ export async function POST(request: NextRequest) {
       actionLink,
       emailSent,
       emailWarning,
+      linkWarning,
     });
   } catch (err: any) {
     console.error("Admin password reset error:", err);

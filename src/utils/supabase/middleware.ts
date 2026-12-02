@@ -15,8 +15,11 @@ function stripProxyUserHeaders(headers: Headers) {
 }
 
 export async function updateSession(request: NextRequest) {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://heslqxyonklerdcxjohf.supabase.co'
-  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imhlc2xxeHlvbmtsZXJkY3hqb2hmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODg5ODMyOTIsImV4cCI6MjEwNDU1OTI5Mn0.NaVbb5W4lZa82GjtFBjE3hur60p68v5r13OdOwp3iwE'
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
+  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  if (!supabaseUrl || !supabaseAnonKey) {
+    throw new Error('Missing NEXT_PUBLIC_SUPABASE_URL or NEXT_PUBLIC_SUPABASE_ANON_KEY')
+  }
 
   // Unconditionally sanitize any client-supplied internal identity headers
   const sanitizedIncomingHeaders = new Headers(request.headers)
@@ -185,6 +188,17 @@ export async function updateSession(request: NextRequest) {
     })
     return finalResponse
   } catch (_error) {
+    const pathname = request.nextUrl.pathname
+    if (
+      pathname.startsWith('/admin') ||
+      pathname.startsWith('/teacher') ||
+      pathname.startsWith('/dashboard')
+    ) {
+      const url = request.nextUrl.clone()
+      url.pathname = '/login'
+      url.searchParams.set('error', 'session_error')
+      return NextResponse.redirect(url)
+    }
     const safeHeaders = new Headers(request.headers)
     stripProxyUserHeaders(safeHeaders)
     return NextResponse.next({

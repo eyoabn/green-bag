@@ -10,8 +10,9 @@ function resolveSslConfig() {
   if (ca) {
     return { rejectUnauthorized: true, ca };
   }
-  const strict = process.env.PG_SSL_REJECT_UNAUTHORIZED === "true";
-  return { rejectUnauthorized: strict };
+  // Default to strict TLS; set PG_SSL_REJECT_UNAUTHORIZED=false only for local dev
+  const relaxed = process.env.PG_SSL_REJECT_UNAUTHORIZED === "false";
+  return { rejectUnauthorized: !relaxed };
 }
 
 function getPoolInstance(): Pool {

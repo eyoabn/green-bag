@@ -5,8 +5,8 @@ import HomeClient from "@/components/HomeClient";
 // Incremental Static Regeneration (ISR) - revalidates page periodically and instantly upon admin updates
 export const revalidate = 60;
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://heslqxyonklerdcxjohf.supabase.co";
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imhlc2xxeHlvbmtsZXJkY3hqb2hmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODg5ODMyOTIsImV4cCI6MjEwNDU1OTI5Mn0.NaVbb5W4lZa82GjtFBjE3hur60p68v5r13OdOwp3iwE";
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
 async function getInitialHomeData() {
   let products: any[] = [];
@@ -70,11 +70,12 @@ async function getInitialHomeData() {
   }
 
   // 2. Resilient fallback to Supabase JS Client
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3500);
+  if (supabaseUrl && supabaseAnonKey) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3500);
 
-    const supabase = createSupabaseClient(supabaseUrl, supabaseAnonKey, {
+      const supabase = createSupabaseClient(supabaseUrl, supabaseAnonKey, {
       global: {
         fetch: (url, options = {}) =>
           fetch(url, { ...options, signal: controller.signal }),
@@ -128,8 +129,9 @@ async function getInitialHomeData() {
     if (setRes.status === "fulfilled" && setRes.value.data && !settings) {
       settings = setRes.value.data;
     }
-  } catch (err) {
-    console.warn("Failed to prefetch homepage data:", err);
+    } catch (err) {
+      console.warn("Failed to prefetch homepage data:", err);
+    }
   }
 
   return { products, workshops, settings };

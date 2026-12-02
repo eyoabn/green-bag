@@ -5,7 +5,21 @@ export async function proxy(request: NextRequest) {
   try {
     return await updateSession(request)
   } catch (err) {
-    return NextResponse.next()
+    console.error('[proxy] Auth middleware error — failing closed:', err)
+    const pathname = request.nextUrl.pathname
+    if (pathname.startsWith('/api/')) {
+      return NextResponse.json(
+        { error: 'Authentication service unavailable' },
+        { status: 503 }
+      )
+    }
+    if (pathname === '/login') {
+      return NextResponse.next()
+    }
+    const url = request.nextUrl.clone()
+    url.pathname = '/login'
+    url.searchParams.set('error', 'session_error')
+    return NextResponse.redirect(url)
   }
 }
 

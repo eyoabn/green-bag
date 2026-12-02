@@ -76,7 +76,7 @@ export async function GET(request: NextRequest) {
       canPublish,
       canSubscribe: true,
       roomAdmin,
-      ttlSeconds: 7200,
+      ttlSeconds: 3600,
     });
 
     return NextResponse.json({ token, isDemo: false });

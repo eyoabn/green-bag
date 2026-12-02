@@ -89,7 +89,7 @@ export async function POST(
       canPublish,
       canSubscribe: true,
       roomAdmin,
-      ttlSeconds: 7200,
+      ttlSeconds: 3600,
     });
 
     return NextResponse.json({

@@ -34,7 +34,7 @@ export async function createLiveKitToken({
   canPublish = false,
   canSubscribe = true,
   roomAdmin = false,
-  ttlSeconds = 7200, // 2 hours
+  ttlSeconds = 3600, // 1 hour — tokens survive kick for at most 1h
 }: {
   roomName: string;
   identity: string;

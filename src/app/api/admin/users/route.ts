@@ -3,6 +3,7 @@ import { requireRole } from "@/utils/roles";
 import { pool } from "@/utils/db";
 import { logAuditEvent } from "@/utils/audit";
 import { isValidUUID } from "@/utils/validation";
+import { createAdminClient } from "@/utils/supabase/admin";
 
 // GET /api/admin/users - List all platform users with filtering & pagination
 export async function GET(request: NextRequest) {
@@ -193,31 +194,34 @@ export async function POST(request: NextRequest) {
     const assignedRole = ["customer", "teacher", "admin"].includes(role) ? role : "teacher";
     const userPassword = password;
 
-    // 1. Ensure no existing auth account is silently overwritten
-    const existingUser = await pool.query("SELECT id FROM auth.users WHERE email = $1", [trimmedEmail]);
-    if (existingUser.rows.length > 0) {
+    const adminClient = createAdminClient();
+    const { data: created, error: createError } = await adminClient.auth.admin.createUser({
+      email: trimmedEmail,
+      password: userPassword,
+      email_confirm: true,
+      user_metadata: {
+        full_name: String(fullName).trim(),
+        phone: phone?.trim() || "",
+        role: assignedRole,
+      },
+    });
+
+    if (createError || !created?.user) {
+      const msg = (createError?.message || "").toLowerCase();
+      if (msg.includes("already registered") || msg.includes("already exists") || msg.includes("duplicate")) {
+        return NextResponse.json(
+          { error: "A user with this email already exists." },
+          { status: 409 }
+        );
+      }
+      console.error("Provision user admin.createUser error:", createError?.message);
       return NextResponse.json(
-        { error: "A user with this email already exists." },
-        { status: 409 }
+        { error: "Failed to provision user." },
+        { status: 500 }
       );
     }
 
-    const insertAuth = await pool.query(
-      `
-      INSERT INTO auth.users (
-        instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
-        raw_app_meta_data, raw_user_meta_data, created_at, updated_at
-      ) VALUES (
-        '00000000-0000-0000-0000-000000000000', gen_random_uuid(), 'authenticated', 'authenticated',
-        $1, crypt($2, gen_salt('bf')), NOW(),
-        '{"provider": "email", "providers": ["email"]}',
-        json_build_object('full_name', $3::text, 'phone', $4::text, 'role', $5::text),
-        NOW(), NOW()
-      ) RETURNING id;
-    `,
-      [trimmedEmail, userPassword, String(fullName).trim(), phone?.trim() || "", assignedRole]
-    );
-    const userId: string = insertAuth.rows[0].id;
+    const userId: string = created.user.id;
 
     // 2. Upsert profile with email and role
     const profileRes = await pool.query(

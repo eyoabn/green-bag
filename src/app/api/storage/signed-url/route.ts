@@ -2,8 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/utils/roles";
 import { createClient } from "@/utils/supabase/server";
 import { pool } from "@/utils/db";
+import { checkRateLimit } from "@/utils/rateLimit";
 
 export async function GET(request: NextRequest) {
+  const rl = await checkRateLimit(request, { limit: 60, windowMs: 60000, prefix: "signed-url" });
+  if (!rl.allowed && rl.response) {
+    return rl.response;
+  }
+
   try {
     const user = await requireUser();
     const { searchParams } = new URL(request.url);

@@ -58,7 +58,7 @@ export async function POST(request: NextRequest) {
       await notifyAdmins({
         title: "Password Reset Requested",
         body: `${profile.full_name || trimmedEmail} (${trimmedEmail}) requested a password reset link. Review in Users & Staff to send their recovery link.`,
-        link: "/admin/users",
+        link: `/admin/users?focus=password-resets&email=${encodeURIComponent(trimmedEmail)}`,
       });
 
       await logAuditEvent({

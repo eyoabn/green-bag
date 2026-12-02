@@ -55,6 +55,8 @@ export default function AdminUsersPage() {
   const [errorMessage, setErrorMessage] = useState("");
   const [actionSuccess, setActionSuccess] = useState("");
   const [resetRequests, setResetRequests] = useState<PasswordResetRequestItem[]>([]);
+  const [resetLoadError, setResetLoadError] = useState<string>("");
+  const [focusedResetEmail, setFocusedResetEmail] = useState<string>("");
   const [sendingResetFor, setSendingResetFor] = useState<string | null>(null);
   const [generatedReset, setGeneratedReset] = useState<GeneratedResetResult | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -107,13 +109,18 @@ export default function AdminUsersPage() {
   }, [page, roleFilter, activeFilter, searchTerm]);
 
   const fetchResetRequests = useCallback(async () => {
+    setResetLoadError("");
     try {
       const res = await fetch("/api/admin/password-resets");
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success) {
         setResetRequests(data.requests || []);
+      } else {
+        setResetLoadError(data?.error || "Failed to load password reset requests.");
       }
-    } catch {}
+    } catch (err: any) {
+      setResetLoadError(err?.message || "Failed to load password reset requests.");
+    }
   }, []);
 
   useEffect(() => {
@@ -123,6 +130,21 @@ export default function AdminUsersPage() {
   useEffect(() => {
     fetchResetRequests();
   }, [fetchResetRequests]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const focus = params.get("focus");
+    const emailParam = params.get("email")?.trim().toLowerCase() || "";
+    if (emailParam) {
+      setFocusedResetEmail(emailParam);
+    }
+    if (focus === "password-resets") {
+      setTimeout(() => {
+        document.getElementById("password-resets")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 250);
+    }
+  }, [resetRequests.length]);
 
   const handleSendResetLink = async (params: { requestId?: string; userId?: string; email: string }) => {
     const key = params.requestId || params.userId || params.email;
@@ -513,8 +535,20 @@ export default function AdminUsersPage() {
       )}
 
       {/* Pending Password Reset Requests Queue */}
+      {resetLoadError && (
+        <div className="p-4 rounded-2xl bg-red-50 border border-red-200 flex items-center gap-3 text-red-800 text-xs font-semibold">
+          <AlertCircle size={16} className="shrink-0" />
+          <span>{resetLoadError}</span>
+        </div>
+      )}
+
       {resetRequests.length > 0 && (
-        <div className="bg-white rounded-3xl border border-amber-200/90 p-5 sm:p-6 shadow-xs space-y-3">
+        <div
+          id="password-resets"
+          className={`bg-white rounded-3xl border p-5 sm:p-6 shadow-xs space-y-3 ${
+            focusedResetEmail ? "border-[#8C4B31] ring-2 ring-[#8C4B31]/20" : "border-amber-200/90"
+          }`}
+        >
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center">
@@ -532,10 +566,14 @@ export default function AdminUsersPage() {
           </div>
 
           <div className="divide-y divide-stone-100">
-            {resetRequests.map((req) => (
+            {resetRequests.map((req) => {
+              const isHighlighted = focusedResetEmail && req.email.toLowerCase() === focusedResetEmail;
+              return (
               <div
                 key={req.id}
-                className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                className={`py-3 px-2 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                  isHighlighted ? "bg-amber-50/80" : ""
+                }`}
               >
                 <div>
                   <p className="text-xs font-bold text-stone-900">
@@ -571,7 +609,8 @@ export default function AdminUsersPage() {
                   </button>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

@@ -40,9 +40,9 @@ interface ClassSessionDetail {
 interface EnrollmentDetail {
   id: string;
   session_id: string;
-  status: "pending_verification" | "approved" | "rejected" | "attended";
+  status: "pending_verification" | "approved" | "rejected" | "attended" | "confirmed";
   payment_proof_path?: string;
-  attendance_status?: string;
+  attended?: boolean;
 }
 
 export default function SessionDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -69,7 +69,22 @@ export default function SessionDetailPage({ params }: { params: Promise<{ id: st
         }
         const data = await res.json();
         if (data.session) {
-          setSession(data.session);
+          const s = data.session;
+          setSession({
+            id: s.id,
+            type: s.type,
+            title: s.title,
+            description: s.description,
+            teacher_name: s.teacher?.full_name || s.teacher_name,
+            instructor_id: s.teacher_id || s.instructor_id,
+            location: s.location,
+            start_time: s.starts_at || s.start_time,
+            end_time: s.ends_at || s.end_time,
+            capacity: s.capacity,
+            enrolled_count: s.enrolledCount ?? s.enrolled_count ?? 0,
+            price: Number(s.price || 0),
+            status: s.status,
+          });
         } else {
           throw new Error("Workshop session not found.");
         }
@@ -78,7 +93,7 @@ export default function SessionDetailPage({ params }: { params: Promise<{ id: st
         if (user) {
           const { data: enrollData } = await supabase
             .from("enrollments")
-            .select("id, session_id, status, payment_proof_path, attendance_status")
+            .select("id, session_id, status, payment_proof_path, attended")
             .eq("session_id", sessionId)
             .eq("student_id", user.id)
             .maybeSingle();

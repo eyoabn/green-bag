@@ -13,9 +13,11 @@ import {
   ChevronLeft,
   ChevronRight,
   PenTool,
-  ImageOff
+  ImageOff,
+  ShoppingBag
 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
+import { useCart } from "@/context/CartContext";
 
 export interface Product {
   id: string;
@@ -40,6 +42,7 @@ export interface Product {
 
 export default function ProductsPage() {
   const { t } = useLanguage();
+  const { addItem, setIsCartOpen } = useCart();
   const [productsList, setProductsList] = useState<Product[]>([]);
   const [categories, setCategories] = useState<string[]>(["All"]);
   const [loading, setLoading] = useState(true);
@@ -49,8 +52,16 @@ export default function ProductsPage() {
 
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [lightboxProduct, setLightboxProduct] = useState<Product | null>(null);
   const [selectedMobileProduct, setSelectedMobileProduct] = useState<Product | null>(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   const fetchProducts = useCallback(async () => {
     setLoading(true);
@@ -59,13 +70,9 @@ export default function ProductsPage() {
       params.set("page", String(page));
       params.set("pageSize", String(pageSize));
       if (selectedCategory !== "All") params.set("category", selectedCategory);
-      if (searchQuery.trim()) params.set("search", searchQuery.trim());
+      if (debouncedSearch) params.set("search", debouncedSearch);
 
-      params.set("_t", String(Date.now()));
-      const res = await fetch(`/api/products?${params.toString()}`, {
-        cache: "no-store",
-        headers: { "Cache-Control": "no-cache" },
-      });
+      const res = await fetch(`/api/products?${params.toString()}`);
       const resJson = await res.json();
       if (res.ok && resJson.products) {
         const mappedProducts: Product[] = (resJson.products as any[]).map((p) => {
@@ -108,7 +115,7 @@ export default function ProductsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, selectedCategory, searchQuery]);
+  }, [page, pageSize, selectedCategory, debouncedSearch]);
 
   useEffect(() => {
     fetchProducts();
@@ -391,19 +398,47 @@ export default function ProductsPage() {
                     {product.description || "Premium Ethiopian recycled kraft packaging crafted with durability and precision."}
                   </p>
 
-                  <div className="mt-4 pt-4 border-t border-stone-100 flex items-center justify-between">
-                    <div className="flex items-center gap-2 text-[11px] text-stone-500">
-                      <ShieldCheck size={13} className="text-[#1E3B2E]" />
-                      <span>{product.material?.split(" ").slice(0, 3).join(" ") || "Ethiopian Kraft"}</span>
+                  <div className="mt-4 pt-4 border-t border-stone-100 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-[11px] text-stone-500 min-w-0">
+                      <ShieldCheck size={13} className="text-[#1E3B2E] shrink-0" />
+                      <span className="truncate">{product.material?.split(" ").slice(0, 3).join(" ") || "Ethiopian Kraft"}</span>
                     </div>
 
-                    <Link 
-                      href={`/products/${product.id}`}
-                      className="px-4 py-2 rounded-full bg-[#1E3B2E] hover:bg-[#8C4B31] text-white text-xs font-bold transition-all flex items-center gap-1.5"
-                    >
-                      <span>View Showcase</span>
-                      <ArrowRight size={12} />
-                    </Link>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {!product.is_client_work && product.is_available !== false && (product.stock_quantity ?? 0) > 0 && product.price > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            addItem(
+                              {
+                                id: product.id,
+                                productId: product.id,
+                                name: product.name,
+                                price: product.price,
+                                image: product.image,
+                                category: product.category,
+                                stock_quantity: product.stock_quantity ?? undefined,
+                                bundleSize: product.bundleSize,
+                              },
+                              1
+                            );
+                            setIsCartOpen(true);
+                          }}
+                          className="p-2 rounded-full border border-[#1E3B2E]/25 bg-[#FAF7F2] hover:bg-[#1E3B2E] text-[#1E3B2E] hover:text-white transition-all cursor-pointer"
+                          title="Add to Cart"
+                          aria-label={`Add ${product.name} to cart`}
+                        >
+                          <ShoppingBag size={13} />
+                        </button>
+                      )}
+                      <Link 
+                        href={`/products/${product.id}`}
+                        className="px-4 py-2 rounded-full bg-[#1E3B2E] hover:bg-[#8C4B31] text-white text-xs font-bold transition-all flex items-center gap-1.5"
+                      >
+                        <span>{product.is_client_work ? "View Showcase" : "Order / Specs"}</span>
+                        <ArrowRight size={12} />
+                      </Link>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -502,18 +537,53 @@ export default function ProductsPage() {
               <div><span>Origin</span><strong>Addis Ababa, Ethiopia</strong></div>
               <div><span>Minimum</span><strong>500 units</strong></div>
             </div>
-            <div className="sheet-action pt-3 border-t border-stone-200">
+            <div className="sheet-action pt-3 border-t border-stone-200 gap-2">
               <div>
-                <span>500 unit batch</span>
-                <strong>{(selectedMobileProduct.price || 40) * 500} ETB</strong>
+                <span>{selectedMobileProduct.is_client_work ? "500 unit batch" : "Unit price"}</span>
+                <strong>
+                  {selectedMobileProduct.is_client_work
+                    ? `${(selectedMobileProduct.price || 40) * 500} ETB`
+                    : `${selectedMobileProduct.price || 40} ETB`}
+                </strong>
               </div>
-              <Link
-                href={`/design-submission?product=${selectedMobileProduct.id}`}
-                className="btn-primary text-xs py-3 px-5 rounded-xl flex items-center justify-center gap-1.5"
-              >
-                <span>Commission batch</span>
-                <ArrowRight size={14} />
-              </Link>
+              <div className="flex items-center gap-2">
+                {!selectedMobileProduct.is_client_work &&
+                  selectedMobileProduct.is_available !== false &&
+                  (selectedMobileProduct.stock_quantity ?? 0) > 0 &&
+                  selectedMobileProduct.price > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        addItem(
+                          {
+                            id: selectedMobileProduct.id,
+                            productId: selectedMobileProduct.id,
+                            name: selectedMobileProduct.name,
+                            price: selectedMobileProduct.price,
+                            image: selectedMobileProduct.image,
+                            category: selectedMobileProduct.category,
+                            stock_quantity: selectedMobileProduct.stock_quantity ?? undefined,
+                            bundleSize: selectedMobileProduct.bundleSize,
+                          },
+                          1
+                        );
+                        setSelectedMobileProduct(null);
+                        setIsCartOpen(true);
+                      }}
+                      className="px-4 py-3 rounded-xl bg-[#1E3B2E] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <ShoppingBag size={14} />
+                      <span>Add</span>
+                    </button>
+                  )}
+                <Link
+                  href={`/design-submission?product=${selectedMobileProduct.id}`}
+                  className="btn-primary text-xs py-3 px-4 rounded-xl flex items-center justify-center gap-1.5"
+                >
+                  <span>Commission</span>
+                  <ArrowRight size={14} />
+                </Link>
+              </div>
             </div>
           </section>
         </div>

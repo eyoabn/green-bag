@@ -34,6 +34,11 @@ export async function GET(request: NextRequest) {
     const type = searchParams.get("type");
     const status = searchParams.get("status");
     const upcomingOnly = searchParams.get("upcoming") === "true";
+    const rawPage = parseInt(searchParams.get("page") || "1", 10);
+    const rawPageSize = parseInt(searchParams.get("pageSize") || searchParams.get("limit") || "100", 10);
+    const page = Math.max(1, Number.isFinite(rawPage) ? rawPage : 1);
+    const pageSize = Math.min(200, Math.max(1, Number.isFinite(rawPageSize) ? rawPageSize : 100));
+    const offset = (page - 1) * pageSize;
 
     const conditions: string[] = [];
     const params: any[] = [];
@@ -81,8 +86,9 @@ export async function GET(request: NextRequest) {
       ${whereClause}
       GROUP BY cs.id, t.id, t.full_name, t.email
       ORDER BY cs.starts_at ASC
+      LIMIT $${idx++} OFFSET $${idx++}
       `,
-      params
+      [...params, pageSize, offset]
     );
 
     const mapped = res.rows.map((row: any) => {

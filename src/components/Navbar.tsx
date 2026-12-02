@@ -32,17 +32,18 @@ export default function Navbar() {
   const { setIsCartOpen, totalItems } = useCart();
   const [user, setUser] = useState<AppUser | null>(null);
 
+  // Hide on admin, teacher, and dashboard internal pages to prevent double navigation
+  const isInternalPortal = pathname?.startsWith("/admin") || pathname?.startsWith("/dashboard") || pathname?.startsWith("/teacher");
+
   useEffect(() => {
+    if (isInternalPortal) return;
     const updateUser = () => {
       getCurrentUser().then((u) => setUser(u));
     };
     updateUser();
     window.addEventListener("arenguade_auth_change", updateUser);
     return () => window.removeEventListener("arenguade_auth_change", updateUser);
-  }, [pathname]);
-
-  // Hide on admin, teacher, and dashboard internal pages to prevent double navigation
-  const isInternalPortal = pathname?.startsWith("/admin") || pathname?.startsWith("/dashboard") || pathname?.startsWith("/teacher");
+  }, [pathname, isInternalPortal]);
 
   if (isInternalPortal) {
     return null;
@@ -125,6 +126,22 @@ export default function Navbar() {
             >
               <Languages size={13} className="text-[#1E3B2E]" />
               <span className="font-bold text-[#1E3B2E]">{lang === "en" ? "አማርኛ" : "English"}</span>
+            </button>
+
+            {/* Packaging Cart Trigger */}
+            <button
+              type="button"
+              onClick={() => setIsCartOpen(true)}
+              className="relative p-2 rounded-full bg-stone-200/60 hover:bg-stone-300/70 text-[#1E3B2E] border border-stone-300/40 transition-all cursor-pointer"
+              aria-label="Open packaging cart"
+              title="Packaging Cart"
+            >
+              <ShoppingBag size={16} />
+              {totalItems > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#8C4B31] text-white text-[10px] font-bold flex items-center justify-center shadow-xs">
+                  {totalItems > 99 ? "99+" : totalItems}
+                </span>
+              )}
             </button>
 
             {/* Notification Bell for logged-in user */}

@@ -29,6 +29,27 @@ export async function updateSession(request: NextRequest) {
     request: { headers: sanitizedIncomingHeaders },
   })
 
+  const pathname = request.nextUrl.pathname
+  const hasSupabaseSessionCookie = request.cookies
+    .getAll()
+    .some((cookie) => cookie.name.startsWith('sb-'))
+
+  // Fast-path unauthenticated requests to avoid unnecessary Auth + DB round-trips on public routes
+  if (!hasSupabaseSessionCookie) {
+    if (
+      pathname.startsWith('/admin') ||
+      pathname.startsWith('/teacher') ||
+      pathname.startsWith('/dashboard') ||
+      pathname.startsWith('/profile')
+    ) {
+      const url = request.nextUrl.clone()
+      url.pathname = '/login'
+      url.searchParams.set('returnTo', pathname)
+      return NextResponse.redirect(url)
+    }
+    return supabaseResponse
+  }
+
   try {
     const supabase = createServerClient(
       supabaseUrl,
@@ -52,7 +73,6 @@ export async function updateSession(request: NextRequest) {
     )
 
     const { data: { user } } = await supabase.auth.getUser()
-    const pathname = request.nextUrl.pathname
 
     let role = 'customer'
     let isActive = true

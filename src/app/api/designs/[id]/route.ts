@@ -95,6 +95,8 @@ export async function PATCH(
 
     const updates: Record<string, any> = { updated_at: new Date().toISOString() };
     let createdOrder: any = null;
+    const txOrderOps: Array<(txClient: any) => Promise<void>> = [];
+    const postCommitNotifications: Array<() => Promise<void>> = [];
 
     if (user.role === "admin") {
       // 1. Accept Design & Send Quotation ("We Can Do It!")
@@ -244,25 +246,31 @@ export async function PATCH(
           else if (newStage === "delivered") orderTargetStatus = "completed";
 
           if (orderTargetStatus) {
-            await pool.query(
-              "UPDATE public.orders SET status = $1, updated_at = NOW() WHERE id = $2",
-              [orderTargetStatus, existing.linked_order_id]
-            );
+            const linkedOrderId = existing.linked_order_id;
+            const targetStatusCopy = orderTargetStatus;
+            txOrderOps.push(async (txClient) => {
+              await txClient.query(
+                "UPDATE public.orders SET status = $1, updated_at = NOW() WHERE id = $2",
+                [targetStatusCopy, linkedOrderId]
+              );
+            });
           }
         }
 
         const clientMsg = stageNotes[newStage] || `Manufacturing stage updated to ${newStage}.`;
-        await notifyUser({
-          userId: existing.submitted_by,
-          title:
-            newStage === "ready_for_delivery"
-              ? "Production Finished! Choose Delivery Option"
-              : newStage === "delivered"
-              ? "Custom Packaging Delivered!"
-              : `Production Update: ${existing.title || "Custom Run"}`,
-          body: clientMsg,
-          link: `/dashboard/designs?id=${id}`,
-        });
+        postCommitNotifications.push(() =>
+          notifyUser({
+            userId: existing.submitted_by,
+            title:
+              newStage === "ready_for_delivery"
+                ? "Production Finished! Choose Delivery Option"
+                : newStage === "delivered"
+                ? "Custom Packaging Delivered!"
+                : `Production Update: ${existing.title || "Custom Run"}`,
+            body: clientMsg,
+            link: `/dashboard/designs?id=${id}`,
+          })
+        );
       }
       // 3. Approve Payment Screenshot -> Start Production
       else if (body.action === "verify_payment") {
@@ -286,28 +294,33 @@ export async function PATCH(
         updates.specs_json = JSON.stringify(updatedSpecs);
 
         if (existing.linked_order_id) {
-          const orderCheck = await pool.query(
-            "SELECT status::text AS current_status FROM public.orders WHERE id = $1 LIMIT 1",
-            [existing.linked_order_id]
-          );
-          const fromStatus = orderCheck.rows[0]?.current_status || "pending_verification";
-          await pool.query(
-            "UPDATE public.orders SET status = 'in_production', verified_by = $2, verified_at = NOW(), updated_at = NOW() WHERE id = $1",
-            [existing.linked_order_id, user.id]
-          );
-          await pool.query(
-            `INSERT INTO public.order_status_history (order_id, from_status, to_status, changed_by, note)
-             VALUES ($1, $2, 'in_production', $3, 'Admin approved payment screenshot and started custom bag production.')`,
-            [existing.linked_order_id, fromStatus, user.id]
-          );
+          const linkedOrderId = existing.linked_order_id;
+          txOrderOps.push(async (txClient) => {
+            const orderCheck = await txClient.query(
+              "SELECT status::text AS current_status FROM public.orders WHERE id = $1 FOR UPDATE",
+              [linkedOrderId]
+            );
+            const fromStatus = orderCheck.rows[0]?.current_status || "pending_verification";
+            await txClient.query(
+              "UPDATE public.orders SET status = 'in_production', verified_by = $2, verified_at = NOW(), updated_at = NOW() WHERE id = $1",
+              [linkedOrderId, user.id]
+            );
+            await txClient.query(
+              `INSERT INTO public.order_status_history (order_id, from_status, to_status, changed_by, note)
+               VALUES ($1, $2, 'in_production', $3, 'Admin approved payment screenshot and started custom bag production.')`,
+              [linkedOrderId, fromStatus, user.id]
+            );
+          });
         }
 
-        await notifyUser({
-          userId: existing.submitted_by,
-          title: "Payment Approved — Production Started!",
-          body: `Your payment screenshot for "${existing.title}" has been approved! Your custom packaging is now in active production at our Addis Ababa plant.`,
-          link: `/dashboard/designs?id=${id}`,
-        });
+        postCommitNotifications.push(() =>
+          notifyUser({
+            userId: existing.submitted_by,
+            title: "Payment Approved — Production Started!",
+            body: `Your payment screenshot for "${existing.title}" has been approved! Your custom packaging is now in active production at our Addis Ababa plant.`,
+            link: `/dashboard/designs?id=${id}`,
+          })
+        );
       }
       // 3b. Reject Unclear / Invalid Payment Screenshot -> Request Re-upload
       else if (body.action === "reject_payment") {
@@ -330,28 +343,33 @@ export async function PATCH(
         updates.specs_json = JSON.stringify(updatedSpecs);
 
         if (existing.linked_order_id) {
-          const orderCheck = await pool.query(
-            "SELECT status::text AS current_status FROM public.orders WHERE id = $1 LIMIT 1",
-            [existing.linked_order_id]
-          );
-          const fromStatus = orderCheck.rows[0]?.current_status || "pending_verification";
-          await pool.query(
-            "UPDATE public.orders SET status = 'rejected', rejection_reason = $2, updated_at = NOW() WHERE id = $1",
-            [existing.linked_order_id, reason]
-          );
-          await pool.query(
-            `INSERT INTO public.order_status_history (order_id, from_status, to_status, changed_by, note)
-             VALUES ($1, $2, 'rejected', $3, $4)`,
-            [existing.linked_order_id, fromStatus, user.id, `Payment screenshot rejected: ${reason}`]
-          );
+          const linkedOrderId = existing.linked_order_id;
+          txOrderOps.push(async (txClient) => {
+            const orderCheck = await txClient.query(
+              "SELECT status::text AS current_status FROM public.orders WHERE id = $1 FOR UPDATE",
+              [linkedOrderId]
+            );
+            const fromStatus = orderCheck.rows[0]?.current_status || "pending_verification";
+            await txClient.query(
+              "UPDATE public.orders SET status = 'rejected', rejection_reason = $2, updated_at = NOW() WHERE id = $1",
+              [linkedOrderId, reason]
+            );
+            await txClient.query(
+              `INSERT INTO public.order_status_history (order_id, from_status, to_status, changed_by, note)
+               VALUES ($1, $2, 'rejected', $3, $4)`,
+              [linkedOrderId, fromStatus, user.id, `Payment screenshot rejected: ${reason}`]
+            );
+          });
         }
 
-        await notifyUser({
-          userId: existing.submitted_by,
-          title: "Payment Screenshot Needs Attention",
-          body: `Your payment screenshot for "${existing.title}" could not be approved (${reason}). Please open your design portal and upload a clear receipt.`,
-          link: `/dashboard/designs?id=${id}`,
-        });
+        postCommitNotifications.push(() =>
+          notifyUser({
+            userId: existing.submitted_by,
+            title: "Payment Screenshot Needs Attention",
+            body: `Your payment screenshot for "${existing.title}" could not be approved (${reason}). Please open your design portal and upload a clear receipt.`,
+            link: `/dashboard/designs?id=${id}`,
+          })
+        );
       }
       // 4. Mark Finished & Request Delivery Option
       else if (body.action === "mark_finished") {
@@ -372,18 +390,23 @@ export async function PATCH(
         updates.specs_json = JSON.stringify(updatedSpecs);
 
         if (existing.linked_order_id) {
-          await pool.query(
-            "UPDATE public.orders SET status = 'ready', updated_at = NOW() WHERE id = $1",
-            [existing.linked_order_id]
-          );
+          const linkedOrderId = existing.linked_order_id;
+          txOrderOps.push(async (txClient) => {
+            await txClient.query(
+              "UPDATE public.orders SET status = 'ready', updated_at = NOW() WHERE id = $1",
+              [linkedOrderId]
+            );
+          });
         }
 
-        await notifyUser({
-          userId: existing.submitted_by,
-          title: "Production Finished & Inspected — Choose Delivery!",
-          body: `Your custom packaging run for "${existing.title}" is complete and passed quality control! Open your portal to choose Factory Pickup or Direct Van Delivery.`,
-          link: `/dashboard/designs?id=${id}`,
-        });
+        postCommitNotifications.push(() =>
+          notifyUser({
+            userId: existing.submitted_by,
+            title: "Production Finished & Inspected — Choose Delivery!",
+            body: `Your custom packaging run for "${existing.title}" is complete and passed quality control! Open your portal to choose Factory Pickup or Direct Van Delivery.`,
+            link: `/dashboard/designs?id=${id}`,
+          })
+        );
       }
       // 5. Convert to Order / Manual Order Creation
       else if (body.action === "convert" || body.action === "create_order") {
@@ -412,44 +435,49 @@ export async function PATCH(
           orderNumber = `ARN-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`;
         }
 
-        const { rows: orderRows } = await pool.query(
-          `INSERT INTO public.orders (order_number, buyer_id, total_price, bank_account_id, delivery_address, phone, notes, status)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending_payment')
-           RETURNING *`,
-          [
-            orderNumber,
-            existing.submitted_by,
-            Number(existing.quoted_price),
-            bankId,
-            "Addis Ababa Plant Dispatch",
-            "0911000000",
-            `Custom Design Commission: ${existing.title || "Custom Bag"} (Ref: #${existing.id.substring(0, 8)})`,
-          ]
-        );
-        const newOrder = orderRows[0];
-        createdOrder = newOrder;
-
-        await pool.query(
-          `INSERT INTO public.order_items (order_id, custom_design_id, product_id, quantity, unit_price_snapshot)
-           VALUES ($1, $2, null, 1, $3)`,
-          [newOrder.id, existing.id, Number(existing.quoted_price)]
-        );
-
-        await pool.query(
-          `INSERT INTO public.order_status_history (order_id, from_status, to_status, changed_by, note)
-           VALUES ($1, null, 'pending_payment', $2, 'Order created from approved custom packaging design.')`,
-          [newOrder.id, user.id]
-        );
-
+        const quotedAmount = Number(existing.quoted_price);
         updates.status = "accepted";
-        updates.linked_order_id = newOrder.id;
 
-        await notifyUser({
-          userId: existing.submitted_by,
-          title: "Order Created from Your Custom Design!",
-          body: `Your custom packaging design "${existing.title}" has been converted to Order #${newOrder.order_number}. Please upload your payment receipt to begin manufacturing.`,
-          link: `/dashboard/designs?id=${id}`,
+        txOrderOps.push(async (txClient) => {
+          const { rows: orderRows } = await txClient.query(
+            `INSERT INTO public.orders (order_number, buyer_id, total_price, bank_account_id, delivery_address, phone, notes, status)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending_payment')
+             RETURNING *`,
+            [
+              orderNumber,
+              existing.submitted_by,
+              quotedAmount,
+              bankId,
+              "Addis Ababa Plant Dispatch",
+              "0911000000",
+              `Custom Design Commission: ${existing.title || "Custom Bag"} (Ref: #${existing.id.substring(0, 8)})`,
+            ]
+          );
+          const newOrder = orderRows[0];
+          createdOrder = newOrder;
+          updates.linked_order_id = newOrder.id;
+
+          await txClient.query(
+            `INSERT INTO public.order_items (order_id, custom_design_id, product_id, quantity, unit_price_snapshot)
+             VALUES ($1, $2, null, 1, $3)`,
+            [newOrder.id, existing.id, quotedAmount]
+          );
+
+          await txClient.query(
+            `INSERT INTO public.order_status_history (order_id, from_status, to_status, changed_by, note)
+             VALUES ($1, null, 'pending_payment', $2, 'Order created from approved custom packaging design.')`,
+            [newOrder.id, user.id]
+          );
         });
+
+        postCommitNotifications.push(() =>
+          notifyUser({
+            userId: existing.submitted_by,
+            title: "Order Created from Your Custom Design!",
+            body: `Your custom packaging design "${existing.title}" has been converted to Order #${createdOrder?.order_number || orderNumber}. Please upload your payment receipt to begin manufacturing.`,
+            link: `/dashboard/designs?id=${id}`,
+          })
+        );
       }
       // 6. Admin standard update
       else {
@@ -1012,21 +1040,57 @@ export async function PATCH(
       }
     }
 
-    const setClauses: string[] = [];
-    const values: any[] = [];
-    let paramIdx = 1;
+    let updated: any;
+    if (txOrderOps.length > 0) {
+      const txClient = await pool.connect();
+      try {
+        await txClient.query("BEGIN");
+        for (const op of txOrderOps) {
+          await op(txClient);
+        }
 
-    for (const [key, val] of Object.entries(updates)) {
-      setClauses.push(`${key} = $${paramIdx++}`);
-      values.push(val);
+        const setClauses: string[] = [];
+        const values: any[] = [];
+        let paramIdx = 1;
+        for (const [key, val] of Object.entries(updates)) {
+          setClauses.push(`${key} = $${paramIdx++}`);
+          values.push(val);
+        }
+        values.push(id);
+
+        const { rows: updatedRows } = await txClient.query(
+          `UPDATE public.designs SET ${setClauses.join(", ")} WHERE id = $${paramIdx} RETURNING *`,
+          values
+        );
+        updated = updatedRows[0];
+        await txClient.query("COMMIT");
+      } catch (txErr) {
+        await txClient.query("ROLLBACK").catch(() => {});
+        throw txErr;
+      } finally {
+        txClient.release();
+      }
+    } else {
+      const setClauses: string[] = [];
+      const values: any[] = [];
+      let paramIdx = 1;
+
+      for (const [key, val] of Object.entries(updates)) {
+        setClauses.push(`${key} = $${paramIdx++}`);
+        values.push(val);
+      }
+      values.push(id);
+
+      const { rows: updatedRows } = await pool.query(
+        `UPDATE public.designs SET ${setClauses.join(", ")} WHERE id = $${paramIdx} RETURNING *`,
+        values
+      );
+      updated = updatedRows[0];
     }
-    values.push(id);
 
-    const { rows: updatedRows } = await pool.query(
-      `UPDATE public.designs SET ${setClauses.join(", ")} WHERE id = $${paramIdx} RETURNING *`,
-      values
-    );
-    const updated = updatedRows[0];
+    for (const sendNotif of postCommitNotifications) {
+      await sendNotif();
+    }
 
     await logAuditEvent({
       actorId: user.id,

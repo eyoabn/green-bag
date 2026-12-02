@@ -164,23 +164,24 @@ function HostClassroomInner({ sessionId, sessionTitle }: { sessionId: string; se
     setChatInput("");
   };
 
-  // Mute All Participants
+  // Mute All Participants concurrently
   const handleMuteAll = async () => {
     const remoteParticipants = participants.filter((p) => p !== room.localParticipant);
+    const muteRequests: Promise<Response>[] = [];
     for (const p of remoteParticipants) {
-      // Find audio tracks
       for (const trackPub of p.audioTrackPublications.values()) {
         if (trackPub.trackSid) {
-          try {
-            await fetch(`/api/live/${sessionId}/participants/${p.identity}/mute`, {
+          muteRequests.push(
+            fetch(`/api/live/${sessionId}/participants/${p.identity}/mute`, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ trackSid: trackPub.trackSid, muted: true }),
-            });
-          } catch {}
+            })
+          );
         }
       }
     }
+    await Promise.allSettled(muteRequests);
     showNotice("Muted all participants in room");
   };
 

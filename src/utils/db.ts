@@ -39,11 +39,11 @@ function getPoolInstance(): Pool {
     ssl: resolveSslConfig(),
     max: 10,
     idleTimeoutMillis: 30000,
+    connectionTimeoutMillis: 10000,
   });
 
-  if (process.env.NODE_ENV !== "production") {
-    global.__pgPool = instance;
-  }
+  // Always cache singleton pool across requests in both dev and production workers
+  global.__pgPool = instance;
 
   return instance;
 }

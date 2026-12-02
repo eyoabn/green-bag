@@ -29,6 +29,11 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const sessionId = searchParams.get("sessionId");
     const statusFilter = searchParams.get("status");
+    const rawPage = parseInt(searchParams.get("page") || "1", 10);
+    const rawPageSize = parseInt(searchParams.get("pageSize") || searchParams.get("limit") || "100", 10);
+    const page = Math.max(1, Number.isFinite(rawPage) ? rawPage : 1);
+    const pageSize = Math.min(200, Math.max(1, Number.isFinite(rawPageSize) ? rawPageSize : 100));
+    const offset = (page - 1) * pageSize;
 
     if (sessionId && !isValidUUID(sessionId)) {
       return NextResponse.json({ error: "Invalid session ID format." }, { status: 400 });
@@ -96,14 +101,16 @@ export async function GET(request: NextRequest) {
         cs.starts_at AS cs_starts_at, cs.ends_at AS cs_ends_at, cs.capacity AS cs_capacity,
         cs.teacher_id AS cs_teacher_id, cs.location AS cs_location, cs.status AS cs_status,
         p.id AS student_profile_id, p.full_name AS student_full_name,
-        p.email AS student_email, p.phone AS student_phone
+        p.email AS student_email, p.phone AS student_phone,
+        COUNT(*) OVER()::int AS total_count
       FROM public.enrollments e
       LEFT JOIN public.class_sessions cs ON cs.id = e.session_id
       LEFT JOIN public.profiles p ON p.id = e.student_id
       ${whereClause}
       ORDER BY e.created_at DESC
+      LIMIT $${idx++} OFFSET $${idx++}
       `,
-      params
+      [...params, pageSize, offset]
     );
 
     const enrollments = res.rows.map((row: any) => ({
@@ -145,6 +152,9 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       success: true,
       enrollments,
+      totalCount: res.rows[0]?.total_count ?? enrollments.length,
+      page,
+      pageSize,
     });
   } catch (err: any) {
     console.error("Load enrollments error:", err);
@@ -458,7 +468,7 @@ export async function PATCH(request: NextRequest) {
           userId: enrollment.student_id,
           title: "Registration Approved by Instructor!",
           body: `Your seat for "${sessionTitle || "Class Session"}" has been approved by your teacher. You are ready to join!`,
-          link: "/dashboard?tab=classes",
+          link: "/dashboard/classes",
         });
 
         await logAuditEvent({

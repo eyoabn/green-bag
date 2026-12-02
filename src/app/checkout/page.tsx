@@ -71,7 +71,7 @@ export default function CheckoutPage() {
         const res = await fetch("/api/bank-accounts");
         const data = await res.json();
         if (res.ok && data.bankAccounts) {
-          const activeOnly = data.bankAccounts.filter((b: BankAccount) => b.is_active);
+          const activeOnly = data.bankAccounts.filter((b: BankAccount) => b.is_active !== false);
           setBanks(activeOnly);
           if (activeOnly.length > 0) {
             setSelectedBankId(activeOnly[0].id);

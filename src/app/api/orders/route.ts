@@ -127,18 +127,27 @@ export async function GET(request: NextRequest) {
     const supabase = await createClient();
     const { searchParams } = new URL(request.url);
     const statusFilter = searchParams.get("status");
+    const rawPage = parseInt(searchParams.get("page") || "1", 10);
+    const rawPageSize = parseInt(searchParams.get("pageSize") || searchParams.get("limit") || "100", 10);
+    const page = Math.max(1, Number.isFinite(rawPage) ? rawPage : 1);
+    const pageSize = Math.min(200, Math.max(1, Number.isFinite(rawPageSize) ? rawPageSize : 100));
+    const offset = (page - 1) * pageSize;
 
     let query = supabase
       .from("orders")
-      .select(`
+      .select(
+        `
         id, order_number, buyer_id, status, total_price, delivery_address, phone, notes,
         bank_account_id, payment_proof_path, rejection_reason, verified_by, verified_at,
         created_at, updated_at,
         bank_accounts(id, bank_name, account_name, account_number, instructions),
         profiles:buyer_id(id, full_name, email, phone),
         order_items(id, product_id, custom_design_id, quantity, unit_price_snapshot, products(id, name, images, category), designs:custom_design_id(id, title, file_path))
-      `)
-      .order("created_at", { ascending: false });
+      `,
+        { count: "exact" }
+      )
+      .order("created_at", { ascending: false })
+      .range(offset, offset + pageSize - 1);
 
     const mappedStatus = statusFilter === "pending" ? "pending_verification" : statusFilter;
 
@@ -152,15 +161,18 @@ export async function GET(request: NextRequest) {
         query = query.eq("status", mappedStatus);
       }
     } else {
-      return NextResponse.json({ success: true, orders: [] });
+      return NextResponse.json({ success: true, orders: [], totalCount: 0, page, pageSize });
     }
 
-    const { data: orders, error } = await query;
+    const { data: orders, count, error } = await query;
     if (error) throw error;
 
     return NextResponse.json({
       success: true,
       orders: orders || [],
+      totalCount: count ?? (orders?.length || 0),
+      page,
+      pageSize,
     });
   } catch (err: any) {
     console.error("Load orders error:", err);

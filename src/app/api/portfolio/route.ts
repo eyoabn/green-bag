@@ -6,16 +6,32 @@ export async function GET() {
   try {
     const supabase = await createClient();
     
-    // 1. Query dedicated portfolio projects from public.portfolio_projects table
-    const { data: dbPortfolio, error: portfolioError } = await supabase
-      .from("portfolio_projects")
-      .select("*")
-      .order("featured", { ascending: false })
-      .order("year", { ascending: false });
+    // Query portfolio projects and published products concurrently with bounded limits
+    const [portfolioRes, productsRes] = await Promise.all([
+      supabase
+        .from("portfolio_projects")
+        .select("*")
+        .order("featured", { ascending: false })
+        .order("year", { ascending: false })
+        .limit(100),
+      supabase
+        .from("products")
+        .select("id, name, description, price, images, category, created_at")
+        .eq("is_available", true)
+        .or("is_deleted.is.null,is_deleted.eq.false")
+        .order("created_at", { ascending: false })
+        .limit(100),
+    ]);
 
-    if (portfolioError) {
-      throw portfolioError;
+    if (portfolioRes.error) {
+      throw portfolioRes.error;
     }
+    if (productsRes.error) {
+      throw productsRes.error;
+    }
+
+    const dbPortfolio = portfolioRes.data;
+    const dbProducts = productsRes.data;
 
     const mappedPortfolio: ProjectWork[] = (dbPortfolio || []).map((p: any) => ({
       id: p.id,
@@ -36,18 +52,6 @@ export async function GET() {
       description: p.description,
       clientQuote: p.client_quote || undefined,
     }));
-
-    // 2. Query published products from PostgreSQL to showcase active manufactured lines
-    const { data: dbProducts, error: productsError } = await supabase
-      .from("products")
-      .select("id, name, description, price, images, category, created_at")
-      .eq("is_available", true)
-      .or("is_deleted.is.null,is_deleted.eq.false")
-      .order("created_at", { ascending: false });
-
-    if (productsError) {
-      throw productsError;
-    }
 
     const dbProductProjects: ProjectWork[] = (dbProducts || []).map((p: any) => {
       const img = Array.isArray(p.images) && p.images.length > 0 ? p.images[0] : "/images/photo_6_2026-09-05_00-36-03.jpg";
@@ -91,15 +95,16 @@ export async function GET() {
       },
       {
         headers: {
-          "Cache-Control": "no-store, no-cache, must-revalidate",
+          "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60",
         },
       }
     );
   } catch (err: any) {
+    console.error("Load portfolio error:", err);
     return NextResponse.json(
       {
         success: false,
-        error: err?.message || "Failed to query portfolio from database",
+        error: "Failed to query portfolio from database",
         projects: [],
         total: 0,
       },

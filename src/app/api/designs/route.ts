@@ -42,14 +42,23 @@ export async function GET(request: NextRequest) {
     const supabase = await createClient();
     const { searchParams } = new URL(request.url);
     const statusFilter = searchParams.get("status");
+    const rawPage = parseInt(searchParams.get("page") || "1", 10);
+    const rawPageSize = parseInt(searchParams.get("pageSize") || searchParams.get("limit") || "100", 10);
+    const page = Math.max(1, Number.isFinite(rawPage) ? rawPage : 1);
+    const pageSize = Math.min(200, Math.max(1, Number.isFinite(rawPageSize) ? rawPageSize : 100));
+    const offset = (page - 1) * pageSize;
 
     let query = supabase
       .from("designs")
-      .select(`
+      .select(
+        `
         id, submitted_by, title, file_path, description, quantity, dimensions, gsm, handle_type, print_finish, urgency, specs_json, admin_reply, quoted_price, status, linked_order_id, created_at, updated_at,
         profiles:submitted_by(id, full_name, email, phone)
-      `)
-      .order("created_at", { ascending: false });
+      `,
+        { count: "exact" }
+      )
+      .order("created_at", { ascending: false })
+      .range(offset, offset + pageSize - 1);
 
     if (user.role === "admin") {
       if (statusFilter && statusFilter !== "all") {
@@ -63,12 +72,15 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const { data: designs, error } = await query;
+    const { data: designs, count, error } = await query;
     if (error) throw error;
 
     return NextResponse.json({
       success: true,
       designs: designs || [],
+      totalCount: count ?? (designs?.length || 0),
+      page,
+      pageSize,
     });
   } catch (err: any) {
     console.error("Load designs error:", err);

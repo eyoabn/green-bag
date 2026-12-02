@@ -122,7 +122,7 @@ export default function AdminOrdersPage() {
     setCreateError("");
     try {
       // 1. Fetch users with role customer
-      const userRes = await fetch("/api/users?role=customer");
+      const userRes = await fetch("/api/admin/users?role=customer&pageSize=100");
       const userData = await userRes.json();
       if (userRes.ok && userData.users) {
         setCustomers(userData.users);
@@ -147,7 +147,7 @@ export default function AdminOrdersPage() {
       const bankRes = await fetch("/api/bank-accounts");
       const bankData = await bankRes.json();
       if (bankRes.ok && bankData.bankAccounts) {
-        const activeBanks = bankData.bankAccounts.filter((b: any) => b.is_active);
+        const activeBanks = bankData.bankAccounts.filter((b: any) => b.is_active !== false);
         setBanks(activeBanks);
         if (activeBanks.length > 0 && !formBankId) {
           setFormBankId(activeBanks[0].id);

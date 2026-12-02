@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/utils/roles";
 import { createClient } from "@/utils/supabase/server";
+import { isValidUUID } from "@/utils/validation";
 
 // GET /api/notifications - List user notifications
-export async function GET(request: NextRequest) {
+export async function GET(_request: NextRequest) {
   try {
     const user = await requireUser();
     const supabase = await createClient();
@@ -30,8 +31,12 @@ export async function GET(request: NextRequest) {
       unreadCount,
     });
   } catch (err: any) {
+    console.error("Load notifications error:", err);
     const status = err.status || 500;
-    return NextResponse.json({ error: err.message || "Failed to load notifications" }, { status });
+    return NextResponse.json(
+      { error: status < 500 ? err.message || "Failed to load notifications" : "Failed to load notifications" },
+      { status }
+    );
   }
 }
 
@@ -54,6 +59,9 @@ export async function PATCH(request: NextRequest) {
     }
 
     if (id) {
+      if (typeof id !== "string" || !isValidUUID(id)) {
+        return NextResponse.json({ error: "Invalid notification ID format" }, { status: 400 });
+      }
       const { error } = await supabase
         .from("notifications")
         .update({ is_read: true })
@@ -66,7 +74,11 @@ export async function PATCH(request: NextRequest) {
 
     return NextResponse.json({ error: "Missing notification id or markAllRead flag" }, { status: 400 });
   } catch (err: any) {
+    console.error("Update notification error:", err);
     const status = err.status || 500;
-    return NextResponse.json({ error: err.message || "Failed to update notification" }, { status });
+    return NextResponse.json(
+      { error: status < 500 ? err.message || "Failed to update notification" : "Failed to update notification" },
+      { status }
+    );
   }
 }

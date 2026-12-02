@@ -587,7 +587,12 @@ CREATE POLICY "designs_insert" ON public.designs
       AND status = 'new'
       AND quoted_price IS NULL
       AND linked_order_id IS NULL
-      AND (file_path IS NULL OR file_path = '' OR file_path LIKE auth.uid()::text || '/%')
+      AND (
+        file_path IS NULL
+        OR file_path = ''
+        OR file_path = 'spec-draft-pending-artwork'
+        OR file_path LIKE auth.uid()::text || '/%'
+      )
     )
   );
 

@@ -59,6 +59,14 @@ function StudentClassroomInner({
   const [canSpeak, setCanSpeak] = useState(false);
   const [micActive, setMicActive] = useState(false);
   const [cameraActive, setCameraActive] = useState(false);
+  const micActiveRef = useRef(false);
+  const cameraActiveRef = useRef(false);
+  useEffect(() => {
+    micActiveRef.current = micActive;
+  }, [micActive]);
+  useEffect(() => {
+    cameraActiveRef.current = cameraActive;
+  }, [cameraActive]);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatInput, setChatInput] = useState("");
   const [sessionEnded, setSessionEnded] = useState(false);
@@ -76,11 +84,11 @@ function StudentClassroomInner({
 
       // If permissions revoked, immediately halt local tracks
       if (!pubPerm) {
-        if (micActive) {
+        if (micActiveRef.current) {
           room.localParticipant?.setMicrophoneEnabled(false);
           setMicActive(false);
         }
-        if (cameraActive) {
+        if (cameraActiveRef.current) {
           room.localParticipant?.setCameraEnabled(false);
           setCameraActive(false);
         }
@@ -130,7 +138,7 @@ function StudentClassroomInner({
       room.off(RoomEvent.DataReceived, handleDataReceived);
       room.off(RoomEvent.Disconnected, handleDisconnected);
     };
-  }, [room, micActive, cameraActive]);
+  }, [room]);
 
   // Handle auto-redirect when session ended
   useEffect(() => {
@@ -139,7 +147,7 @@ function StudentClassroomInner({
       setCountdown((prev) => {
         if (prev <= 1) {
           clearInterval(interval);
-          router.push("/dashboard?tab=classes");
+          router.push("/dashboard/classes");
           return 0;
         }
         return prev - 1;

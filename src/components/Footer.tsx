@@ -53,7 +53,13 @@ export default function Footer() {
     address: "Bole Sub-City, Woreda 03, Addis Ababa, Ethiopia",
   });
 
+  const isInternalPortal =
+    pathname?.startsWith("/admin") ||
+    pathname?.startsWith("/dashboard") ||
+    pathname?.startsWith("/teacher");
+
   useEffect(() => {
+    if (isInternalPortal) return;
     fetch("/api/settings")
       .then((res) => res.json())
       .then((data) => {
@@ -65,10 +71,10 @@ export default function Footer() {
         }
       })
       .catch(() => {});
-  }, []);
+  }, [isInternalPortal]);
 
   // Hide on admin, teacher, and dashboard internal pages
-  if (pathname?.startsWith("/admin") || pathname?.startsWith("/dashboard") || pathname?.startsWith("/teacher")) {
+  if (isInternalPortal) {
     return null;
   }
 

@@ -268,8 +268,10 @@ export async function PATCH(request: NextRequest) {
         contact_email = $3, 
         address = $4, 
         social_links = $5::jsonb, 
-        homepage_content = $6::jsonb,
-        studio_config = $7::jsonb,
+        tax_id = COALESCE($6, tax_id),
+        settlement_days = COALESCE($7, settlement_days),
+        homepage_content = $8::jsonb,
+        studio_config = COALESCE($9::jsonb, studio_config),
         updated_at = NOW()
       WHERE id = 'company';
     `,
@@ -279,6 +281,8 @@ export async function PATCH(request: NextRequest) {
         contact_email.trim(), 
         address.trim(), 
         JSON.stringify(social_links || {}),
+        tax_id?.trim() || "",
+        settlement_days ?? 3,
         JSON.stringify(mergedContent),
         cleanStudioConfig ? JSON.stringify(cleanStudioConfig) : null,
       ]

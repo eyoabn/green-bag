@@ -25,31 +25,23 @@ async function getOptionalViewer() {
   }
 }
 
-// Helper to notify all enrolled students when a class is cancelled
+// Helper to notify all enrolled students when a class is cancelled (single set-based INSERT)
 async function notifyEnrolledStudentsOfCancellation(sessionId: string, classTitle: string, startsAt?: string) {
   try {
-    const res = await pool.query(
-      `SELECT student_id FROM public.enrollments WHERE session_id = $1 AND status != 'cancelled'`,
-      [sessionId]
+    const formattedDate = startsAt
+      ? new Date(startsAt).toLocaleString("en-US", { timeZone: "Africa/Addis_Ababa" })
+      : "the scheduled time";
+    await pool.query(
+      `INSERT INTO public.notifications (user_id, title, body, link)
+       SELECT DISTINCT student_id, $2, $3, '/dashboard/classes'
+       FROM public.enrollments
+       WHERE session_id = $1 AND status != 'cancelled'`,
+      [
+        sessionId,
+        `Class Cancelled: ${classTitle}`,
+        `The class session "${classTitle}" scheduled for ${formattedDate} (Addis Ababa Time) has been cancelled by the administration.`,
+      ]
     );
-
-    if (res.rows && res.rows.length > 0) {
-      const formattedDate = startsAt
-        ? new Date(startsAt).toLocaleString("en-US", { timeZone: "Africa/Addis_Ababa" })
-        : "the scheduled time";
-      for (const row of res.rows) {
-        await pool.query(
-          `INSERT INTO public.notifications (user_id, title, body, link)
-           VALUES ($1, $2, $3, $4)`,
-          [
-            row.student_id,
-            `Class Cancelled: ${classTitle}`,
-            `The class session "${classTitle}" scheduled for ${formattedDate} (Addis Ababa Time) has been cancelled by the administration.`,
-            "/dashboard/classes",
-          ]
-        );
-      }
-    }
   } catch (err) {
     console.error("Failed to notify enrolled students of cancellation:", err);
   }
@@ -91,58 +83,53 @@ export async function GET(
       return NextResponse.json({ error: "Class session not found" }, { status: 404 });
     }
 
-    const enrollmentsRes = await pool.query(
-      `
-      SELECT
-        e.id, e.student_id, e.status, e.payment_proof_path, e.attended, e.created_at,
-        p.id AS student_profile_id, p.full_name AS student_full_name,
-        p.email AS student_email, p.phone AS student_phone
-      FROM public.enrollments e
-      LEFT JOIN public.profiles p ON p.id = e.student_id
-      WHERE e.session_id = $1
-      ORDER BY e.created_at ASC
-      `,
-      [id]
-    );
-
-    const allEnrollments = enrollmentsRes.rows.map((e: any) => ({
-      id: e.id,
-      student_id: e.student_id,
-      status: e.status,
-      payment_proof_path: e.payment_proof_path,
-      attended: e.attended,
-      created_at: e.created_at,
-      profiles: e.student_profile_id
-        ? {
-            id: e.student_profile_id,
-            full_name: e.student_full_name,
-            email: e.student_email,
-            phone: e.student_phone,
-          }
-        : null,
-    }));
-
     const isHostOrAdmin =
       userRole === "admin" || (userRole === "teacher" && row.teacher_id === userId);
 
-    // Role-based roster isolation:
-    // - Admin / assigned Teacher: sees full roster
-    // - Other Customer / Teacher: only sees their own enrollment (or none)
-    // - Guest: []
-    let sanitizedEnrollments: any[] = [];
-    if (isHostOrAdmin) {
-      sanitizedEnrollments = allEnrollments;
-    } else if (userId) {
-      sanitizedEnrollments = allEnrollments.filter((e: any) => e.student_id === userId);
-    }
-
-    const activeEnrollments = allEnrollments.filter(
-      (e: any) =>
-        e.status === "approved" ||
-        e.status === "pending_verification" ||
-        e.status === "attended" ||
-        e.status === "confirmed"
+    // Push role-based PII filtering down to SQL and compute active seat count cleanly
+    const countRes = await pool.query(
+      `SELECT COUNT(*) FILTER (
+         WHERE status IN ('approved', 'pending_verification', 'attended', 'confirmed')
+       )::int AS active_count
+       FROM public.enrollments
+       WHERE session_id = $1`,
+      [id]
     );
+    const activeCount = Number(countRes.rows[0]?.active_count ?? 0);
+
+    let sanitizedEnrollments: any[] = [];
+    if (isHostOrAdmin || userId) {
+      const enrollmentsRes = await pool.query(
+        `
+        SELECT
+          e.id, e.student_id, e.status, e.payment_proof_path, e.attended, e.created_at,
+          p.id AS student_profile_id, p.full_name AS student_full_name,
+          p.email AS student_email, p.phone AS student_phone
+        FROM public.enrollments e
+        LEFT JOIN public.profiles p ON p.id = e.student_id
+        WHERE e.session_id = $1 ${isHostOrAdmin ? "" : "AND e.student_id = $2"}
+        ORDER BY e.created_at ASC
+        `,
+        isHostOrAdmin ? [id] : [id, userId]
+      );
+
+      sanitizedEnrollments = enrollmentsRes.rows.map((e: any) => ({
+        id: e.id,
+        student_id: e.student_id,
+        status: e.status,
+        payment_proof_path: e.payment_proof_path,
+        attended: e.attended,
+        created_at: e.created_at,
+        profiles: e.student_profile_id
+          ? {
+              id: e.student_profile_id,
+              full_name: e.student_full_name,
+              email: e.student_email,
+              phone: e.student_phone,
+            }
+          : null,
+      }));
+    }
 
     const sessionPayload: any = {
       id: row.id,
@@ -168,9 +155,9 @@ export async function GET(
           }
         : null,
       enrollments: sanitizedEnrollments,
-      enrolledCount: activeEnrollments.length,
-      isFull: activeEnrollments.length >= row.capacity,
-      spotsLeft: Math.max(0, row.capacity - activeEnrollments.length),
+      enrolledCount: activeCount,
+      isFull: activeCount >= row.capacity,
+      spotsLeft: Math.max(0, row.capacity - activeCount),
     };
 
     if (isHostOrAdmin) {

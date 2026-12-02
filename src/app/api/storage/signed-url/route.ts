@@ -45,10 +45,14 @@ export async function GET(request: NextRequest) {
           UNION ALL
           SELECT 1 FROM public.enrollments WHERE payment_proof_path = $1 AND student_id = $2
           UNION ALL
+          SELECT 1 FROM public.enrollments e
+          JOIN public.class_sessions cs ON cs.id = e.session_id
+          WHERE e.payment_proof_path = $1 AND $3 = 'teacher' AND cs.teacher_id = $2
+          UNION ALL
           SELECT 1 FROM public.designs WHERE submitted_by = $2 AND specs_json->>'payment_proof_url' = $1
           LIMIT 1
           `,
-          [path, user.id]
+          [path, user.id, user.role]
         );
         authorized = res.rows.length > 0;
       } else if (!authorized && bucket === "designs") {

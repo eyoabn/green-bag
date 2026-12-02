@@ -126,7 +126,9 @@ export async function GET(request: NextRequest) {
       },
       {
         headers: {
-          "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
+          "Cache-Control": isAdmin
+            ? "no-store, no-cache, must-revalidate, proxy-revalidate"
+            : "public, s-maxage=30, stale-while-revalidate=60",
         },
       }
     );

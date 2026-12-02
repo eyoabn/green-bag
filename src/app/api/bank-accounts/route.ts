@@ -9,7 +9,7 @@ export async function GET() {
     const supabase = await createClient();
     const { data: accounts, error } = await supabase
       .from("bank_accounts")
-      .select("id, bank_name, account_name, account_number, instructions")
+      .select("id, bank_name, account_name, account_number, instructions, is_active")
       .eq("is_active", true)
       .order("bank_name", { ascending: true });
 
@@ -22,7 +22,7 @@ export async function GET() {
     }
 
     const res = await pool.query(`
-      SELECT id, bank_name, account_name, account_number, instructions
+      SELECT id, bank_name, account_name, account_number, instructions, is_active
       FROM public.bank_accounts
       WHERE is_active = true
       ORDER BY bank_name ASC
@@ -34,6 +34,7 @@ export async function GET() {
       bankAccounts: res.rows || [],
     });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message || "Failed to load settlement accounts" }, { status: 500 });
+    console.error("Load settlement bank accounts error:", err);
+    return NextResponse.json({ error: "Failed to load settlement accounts" }, { status: 500 });
   }
 }

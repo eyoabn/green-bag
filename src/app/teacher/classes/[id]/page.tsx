@@ -150,8 +150,9 @@ export default function ClassRosterPage({ params }: { params: Promise<{ id: stri
     try {
       const res = await fetch(`/api/storage/signed-url?bucket=payment-proofs&path=${encodeURIComponent(path)}`);
       const data = await res.json();
-      if (res.ok && data.url) {
-        setActiveProofUrl(data.url);
+      const resolvedUrl = data.signedUrl || data.url;
+      if (res.ok && resolvedUrl) {
+        setActiveProofUrl(resolvedUrl);
       } else {
         alert(data.error || "Could not generate view link for receipt.");
       }

@@ -88,32 +88,36 @@ export default function HomeClient({
   }, [initialSettings]);
 
   useEffect(() => {
-    // Client-side instant background revalidation to guarantee real-time reflection of admin modifications
-    fetch("/api/settings", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((data) => {
-        if (data?.settings?.homepage_content) {
-          setCmsContent(data.settings.homepage_content);
-        }
-        if (data?.settings?.company_name) {
-          setCompanySettings({
-            company_name: data.settings.company_name,
-            contact_email: data.settings.contact_email || "orders@arenguade.et",
-            contact_phone: data.settings.contact_phone || "+251 911 223 344",
-          });
-        }
-      })
-      .catch(() => {});
+    // Only fetch on client if ISR props were missing/incomplete to avoid redundant hydration waterfalls
+    if (!initialSettings?.homepage_content) {
+      fetch("/api/settings")
+        .then((r) => r.json())
+        .then((data) => {
+          if (data?.settings?.homepage_content) {
+            setCmsContent(data.settings.homepage_content);
+          }
+          if (data?.settings?.company_name) {
+            setCompanySettings({
+              company_name: data.settings.company_name,
+              contact_email: data.settings.contact_email || "orders@arenguade.et",
+              contact_phone: data.settings.contact_phone || "+251 911 223 344",
+            });
+          }
+        })
+        .catch(() => {});
+    }
 
-    fetch("/api/products?pageSize=6", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((data) => {
-        if (data?.products && Array.isArray(data.products) && data.products.length > 0) {
-          setFeaturedProducts(data.products);
-        }
-      })
-      .catch(() => {});
-  }, []);
+    if (!initialProducts || initialProducts.length === 0) {
+      fetch("/api/products?pageSize=6")
+        .then((r) => r.json())
+        .then((data) => {
+          if (data?.products && Array.isArray(data.products) && data.products.length > 0) {
+            setFeaturedProducts(data.products);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [initialProducts, initialSettings]);
 
   const announcement = (cmsContent.announcement_visible && cmsContent.announcement_text)
     ? { text: cmsContent.announcement_text, visible: true }

@@ -54,6 +54,14 @@ function SignupFormContent() {
 
       const resJson = await res.json().catch(() => null);
 
+      if (res.ok && resJson?.success && resJson?.requiresEmailConfirmation) {
+        setSuccessMessage(
+          resJson.message || "Account created! Please check your email to confirm your account before signing in."
+        );
+        setIsLoading(false);
+        return;
+      }
+
       if (res.ok && resJson?.success && resJson?.user) {
         completeSignup(resJson.user);
         return;

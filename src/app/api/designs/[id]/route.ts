@@ -112,16 +112,18 @@ export async function PATCH(
           updates.admin_reply = String(body.admin_reply).trim().slice(0, 2000);
         }
 
+        const { rows: activeBanks } = await pool.query(
+          "SELECT id, bank_name, account_name, account_number, instructions FROM public.bank_accounts WHERE is_active = true ORDER BY bank_name ASC"
+        );
+
         let designatedBank: any = null;
         if (body.bank_account_id) {
-          if (!isValidUUID(body.bank_account_id)) {
-            return NextResponse.json({ error: "Invalid bank_account_id." }, { status: 400 });
+          if (isValidUUID(body.bank_account_id)) {
+            designatedBank = activeBanks.find((b) => b.id === body.bank_account_id) || null;
           }
-          const { rows: bRows } = await pool.query(
-            "SELECT id, bank_name, account_name, account_number, instructions FROM public.bank_accounts WHERE id = $1 LIMIT 1",
-            [body.bank_account_id]
-          );
-          if (bRows.length > 0) designatedBank = bRows[0];
+        }
+        if (!designatedBank && activeBanks.length > 0) {
+          designatedBank = activeBanks[0];
         }
 
         const updatedSpecs = {
@@ -131,18 +133,53 @@ export async function PATCH(
           accepted_by_admin_at: new Date().toISOString(),
           designated_bank: designatedBank,
           designated_bank_account_id: designatedBank?.id || null,
+          available_banks: activeBanks,
         };
         updates.specs_json = JSON.stringify(updatedSpecs);
 
-        const bankDirective = designatedBank
-          ? ` Please transfer your deposit to our official ${designatedBank.bank_name} (Acc: ${designatedBank.account_number}) and enter your transaction reference.`
-          : ` Please accept the quote and send your deposit via CBE or Telebirr to initiate manufacturing.`;
+        const accountSummary =
+          activeBanks.length > 0
+            ? activeBanks
+                .map((b) => `${b.bank_name}: ${b.account_number} (${b.account_name})`)
+                .join(" | ")
+            : designatedBank
+            ? `${designatedBank.bank_name}: ${designatedBank.account_number}`
+            : "official company accounts shown on your portal";
+
+        const bankDirective = ` Please transfer ${p.toLocaleString()} ETB through ${accountSummary}, then upload your payment screenshot.`;
 
         await notifyUser({
           userId: existing.submitted_by,
-          title: "We Can Do It! Custom Design Accepted",
-          body: `We can do it! Our plant engineers have analyzed and accepted your custom packaging design "${existing.title}". Quoted Total: ${p.toLocaleString()} ETB.${bankDirective}`,
-          link: "/dashboard/designs",
+          title: "We Can Do It! Design Approved — Please Send Payment",
+          body: `We can do it! Our team reviewed every part of "${existing.title}" and confirmed we can manufacture it. Quoted Total: ${p.toLocaleString()} ETB.${bankDirective}`,
+          link: `/dashboard/designs?id=${id}`,
+        });
+      }
+      // 1b. Decline Design Request (Cannot Manufacture)
+      else if (body.action === "decline_design") {
+        const declineNote = String(
+          body.admin_reply ||
+            body.reason ||
+            "Unfortunately our plant cannot fulfill this exact specification at this time."
+        )
+          .trim()
+          .slice(0, 2000);
+
+        updates.status = "declined";
+        updates.admin_reply = declineNote;
+        const updatedSpecs = {
+          ...currentSpecs,
+          workflow_stage: "declined",
+          declined_by_admin: true,
+          declined_at: new Date().toISOString(),
+        };
+        updates.specs_json = JSON.stringify(updatedSpecs);
+
+        await notifyUser({
+          userId: existing.submitted_by,
+          title: "Custom Design Review Update",
+          body: `Your custom design request "${existing.title}" could not be accepted. Reason: ${declineNote}`,
+          link: `/dashboard/designs?id=${id}`,
         });
       }
       // 2. Advance Manufacturing Production Stage
@@ -166,14 +203,14 @@ export async function PATCH(
         }
 
         const stageNotes: Record<string, string> = {
-          payment_verified: "Deposit & QR verified. Pre-press files sent to flexographic platemaker.",
-          plate_engraving: "Laser plate engraving in progress. Ink pigments calibrated to brand standard.",
+          payment_verified: "Deposit screenshot verified. Pre-press files sent to flexographic platemaker.",
+          plate_engraving: "Laser plate engraving in progress. Ink pigments calibrated to your brand.",
           printing_and_cutting:
-            "It is on doing: High-speed flexographic printing and rotary die-cutting underway.",
-          assembly_and_qc: "Handle stringing, gusset gluing, and optical tensile testing complete.",
+            "Production started: High-speed flexographic printing and rotary die-cutting underway.",
+          assembly_and_qc: "Handle attachment, gusset gluing, and quality inspection in progress.",
           ready_for_delivery:
-            "Packaging bundled, palletized, and prepared for dispatch. Select delivery option.",
-          delivered: "Consignment successfully delivered to client destination.",
+            "Production finished! Packaging bundled and ready. Please choose pickup or delivery.",
+          delivered: "Consignment successfully delivered and completed.",
         };
 
         const updatedSpecs = {
@@ -219,35 +256,101 @@ export async function PATCH(
           userId: existing.submitted_by,
           title:
             newStage === "ready_for_delivery"
-              ? "Packaging Finished & Inspected! Choose Delivery Option"
-              : `Packaging Production: ${existing.title || "Custom Run"}`,
+              ? "Production Finished! Choose Delivery Option"
+              : newStage === "delivered"
+              ? "Custom Packaging Delivered!"
+              : `Production Update: ${existing.title || "Custom Run"}`,
           body: clientMsg,
-          link: "/dashboard/designs",
+          link: `/dashboard/designs?id=${id}`,
         });
       }
-      // 3. Verify Bank Deposit Payment Directly -> Confirm "It Is On Doing"
+      // 3. Approve Payment Screenshot -> Start Production
       else if (body.action === "verify_payment") {
         const updatedSpecs = {
           ...currentSpecs,
           payment_verified: true,
+          payment_rejected: false,
+          payment_rejection_reason: null,
           payment_verified_at: new Date().toISOString(),
           production_stage: "printing_and_cutting",
           workflow_stage: "in_production",
+          stage_history: [
+            ...(currentSpecs.stage_history || []),
+            {
+              stage: "payment_verified",
+              updated_at: new Date().toISOString(),
+              note: "Payment screenshot approved and active manufacturing started.",
+            },
+          ],
         };
         updates.specs_json = JSON.stringify(updatedSpecs);
 
         if (existing.linked_order_id) {
-          await pool.query(
-            "UPDATE public.orders SET status = 'in_production', updated_at = NOW() WHERE id = $1",
+          const orderCheck = await pool.query(
+            "SELECT status::text AS current_status FROM public.orders WHERE id = $1 LIMIT 1",
             [existing.linked_order_id]
+          );
+          const fromStatus = orderCheck.rows[0]?.current_status || "pending_verification";
+          await pool.query(
+            "UPDATE public.orders SET status = 'in_production', verified_by = $2, verified_at = NOW(), updated_at = NOW() WHERE id = $1",
+            [existing.linked_order_id, user.id]
+          );
+          await pool.query(
+            `INSERT INTO public.order_status_history (order_id, from_status, to_status, changed_by, note)
+             VALUES ($1, $2, 'in_production', $3, 'Admin approved payment screenshot and started custom bag production.')`,
+            [existing.linked_order_id, fromStatus, user.id]
           );
         }
 
         await notifyUser({
           userId: existing.submitted_by,
-          title: "Payment Confirmed — It Is On Doing!",
-          body: `Your payment and QR code proof for "${existing.title}" have been verified by our plant desk! It is on doing — your custom packaging is now in active production at our Addis Ababa facility!`,
-          link: "/dashboard/designs",
+          title: "Payment Approved — Production Started!",
+          body: `Your payment screenshot for "${existing.title}" has been approved! Your custom packaging is now in active production at our Addis Ababa plant.`,
+          link: `/dashboard/designs?id=${id}`,
+        });
+      }
+      // 3b. Reject Unclear / Invalid Payment Screenshot -> Request Re-upload
+      else if (body.action === "reject_payment") {
+        const reason = String(
+          body.reason ||
+            "Your payment screenshot could not be verified. Please upload a clear transfer receipt with a valid transaction reference."
+        )
+          .trim()
+          .slice(0, 1000);
+
+        const updatedSpecs = {
+          ...currentSpecs,
+          payment_verified: false,
+          payment_submitted: false,
+          payment_rejected: true,
+          payment_rejection_reason: reason,
+          production_stage: "quote_accepted",
+          workflow_stage: "payment_rejected",
+        };
+        updates.specs_json = JSON.stringify(updatedSpecs);
+
+        if (existing.linked_order_id) {
+          const orderCheck = await pool.query(
+            "SELECT status::text AS current_status FROM public.orders WHERE id = $1 LIMIT 1",
+            [existing.linked_order_id]
+          );
+          const fromStatus = orderCheck.rows[0]?.current_status || "pending_verification";
+          await pool.query(
+            "UPDATE public.orders SET status = 'rejected', rejection_reason = $2, updated_at = NOW() WHERE id = $1",
+            [existing.linked_order_id, reason]
+          );
+          await pool.query(
+            `INSERT INTO public.order_status_history (order_id, from_status, to_status, changed_by, note)
+             VALUES ($1, $2, 'rejected', $3, $4)`,
+            [existing.linked_order_id, fromStatus, user.id, `Payment screenshot rejected: ${reason}`]
+          );
+        }
+
+        await notifyUser({
+          userId: existing.submitted_by,
+          title: "Payment Screenshot Needs Attention",
+          body: `Your payment screenshot for "${existing.title}" could not be approved (${reason}). Please open your design portal and upload a clear receipt.`,
+          link: `/dashboard/designs?id=${id}`,
         });
       }
       // 4. Mark Finished & Request Delivery Option
@@ -257,6 +360,14 @@ export async function PATCH(
           production_stage: "ready_for_delivery",
           workflow_stage: "finished",
           finished_at: new Date().toISOString(),
+          stage_history: [
+            ...(currentSpecs.stage_history || []),
+            {
+              stage: "ready_for_delivery",
+              updated_at: new Date().toISOString(),
+              note: "Manufacturing finished and passed QC inspection.",
+            },
+          ],
         };
         updates.specs_json = JSON.stringify(updatedSpecs);
 
@@ -269,9 +380,9 @@ export async function PATCH(
 
         await notifyUser({
           userId: existing.submitted_by,
-          title: "Packaging Finished & Quality Inspected!",
-          body: `Your custom packaging order for "${existing.title}" is finished and passed optical tensile & quality control. Please select your delivery option (Plant Pickup in Bole or Direct Van Delivery).`,
-          link: "/dashboard/designs",
+          title: "Production Finished & Inspected — Choose Delivery!",
+          body: `Your custom packaging run for "${existing.title}" is complete and passed quality control! Open your portal to choose Factory Pickup or Direct Van Delivery.`,
+          link: `/dashboard/designs?id=${id}`,
         });
       }
       // 5. Convert to Order / Manual Order Creation
@@ -337,7 +448,7 @@ export async function PATCH(
           userId: existing.submitted_by,
           title: "Order Created from Your Custom Design!",
           body: `Your custom packaging design "${existing.title}" has been converted to Order #${newOrder.order_number}. Please upload your payment receipt to begin manufacturing.`,
-          link: "/dashboard/designs",
+          link: `/dashboard/designs?id=${id}`,
         });
       }
       // 6. Admin standard update
@@ -383,7 +494,7 @@ export async function PATCH(
           userId: existing.submitted_by,
           title: "Design Request Update",
           body: notifMsg,
-          link: "/dashboard/designs",
+          link: `/dashboard/designs?id=${id}`,
         });
       }
     } else {
@@ -402,12 +513,213 @@ export async function PATCH(
         );
       }
 
+      // Customer submitting bank transfer proof screenshot (or accepting + submitting payment in one step)
+      if (body.action === "accept_and_submit_payment") {
+        const proofPath =
+          typeof body.payment_proof_url === "string" ? body.payment_proof_url.trim() : "";
+        if (
+          !proofPath ||
+          !isValidStoragePathForUser(proofPath, user.id, user.role, { allowQrRef: true })
+        ) {
+          return NextResponse.json(
+            { error: "Please upload your payment screenshot or enter a valid transaction reference." },
+            { status: 400 }
+          );
+        }
+
+        if (!proofPath.startsWith("qr-ref://")) {
+          const reuseRes = await pool.query(
+            `
+            SELECT 1 FROM public.orders WHERE payment_proof_path = $1
+            UNION ALL
+            SELECT 1 FROM public.enrollments WHERE payment_proof_path = $1
+            UNION ALL
+            SELECT 1 FROM public.designs WHERE specs_json->>'payment_proof_url' = $1 AND id <> $2
+            LIMIT 1
+            `,
+            [proofPath, id]
+          );
+          if (reuseRes.rows.length > 0) {
+            return NextResponse.json(
+              { error: "Invalid or already-claimed payment proof path." },
+              { status: 400 }
+            );
+          }
+        }
+
+        let bankAccountId: string | null = null;
+        if (body.bank_account_id) {
+          if (!isValidUUID(body.bank_account_id)) {
+            return NextResponse.json({ error: "Invalid bank_account_id format." }, { status: 400 });
+          }
+          bankAccountId = body.bank_account_id;
+        }
+
+        const client = await pool.connect();
+        let updated: any;
+        try {
+          await client.query("BEGIN");
+          const lockRes = await client.query(
+            `SELECT id, submitted_by, title, status, quoted_price, linked_order_id, specs_json
+             FROM public.designs WHERE id = $1 FOR UPDATE`,
+            [id]
+          );
+          const locked = lockRes.rows[0];
+          if (!locked || !["quoted", "accepted"].includes(locked.status)) {
+            await client.query("ROLLBACK");
+            return NextResponse.json(
+              { error: "A quotation must be issued before submitting payment." },
+              { status: 400 }
+            );
+          }
+
+          const lockedSpecs =
+            locked.specs_json && typeof locked.specs_json === "string"
+              ? JSON.parse(locked.specs_json)
+              : locked.specs_json || {};
+
+          if (lockedSpecs.payment_verified) {
+            await client.query("ROLLBACK");
+            return NextResponse.json(
+              { error: "Payment for this design has already been verified." },
+              { status: 409 }
+            );
+          }
+
+          let linkedOrderId = locked.linked_order_id;
+          if (!linkedOrderId && locked.quoted_price && Number(locked.quoted_price) > 0) {
+            let fallbackBankId = bankAccountId;
+            if (!fallbackBankId) {
+              const { rows: bankRows } = await client.query(
+                "SELECT id FROM public.bank_accounts WHERE is_active = true LIMIT 1"
+              );
+              fallbackBankId = bankRows[0]?.id || null;
+            }
+            let orderNumber: string;
+            try {
+              const { rows: seqRows } = await client.query("SELECT nextval('order_number_seq') as seq");
+              orderNumber = `ARN-${new Date().getFullYear()}-${String(seqRows[0]?.seq).padStart(4, "0")}`;
+            } catch {
+              orderNumber = `ARN-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`;
+            }
+
+            const { rows: orderRows } = await client.query(
+              `INSERT INTO public.orders (order_number, buyer_id, total_price, bank_account_id, delivery_address, phone, notes, payment_proof_path, status)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending_verification')
+               RETURNING *`,
+              [
+                orderNumber,
+                user.id,
+                Number(locked.quoted_price),
+                fallbackBankId,
+                lockedSpecs.deliveryAddress || "Addis Ababa Plant Dispatch",
+                lockedSpecs.contactPhone || user.phone || "0911000000",
+                `Custom Design Order: ${locked.title || "Custom Bag"} (Ref: #${locked.id.substring(0, 8)})`,
+                proofPath,
+              ]
+            );
+            createdOrder = orderRows[0];
+            linkedOrderId = createdOrder.id;
+
+            await client.query(
+              `INSERT INTO public.order_items (order_id, custom_design_id, product_id, quantity, unit_price_snapshot)
+               VALUES ($1, $2, null, 1, $3)`,
+              [createdOrder.id, locked.id, Number(locked.quoted_price)]
+            );
+
+            await client.query(
+              `INSERT INTO public.order_status_history (order_id, from_status, to_status, changed_by, note)
+               VALUES ($1, null, 'pending_verification', $2, $3)`,
+              [
+                createdOrder.id,
+                user.id,
+                `Customer accepted quote & uploaded payment screenshot (Ref: ${String(body.payment_ref || "N/A").slice(0, 120)}).`,
+              ]
+            );
+          } else if (linkedOrderId) {
+            await client.query(
+              `UPDATE public.orders
+               SET status = 'pending_verification',
+                   payment_proof_path = $1,
+                   bank_account_id = COALESCE($2, bank_account_id),
+                   rejection_reason = NULL,
+                   updated_at = NOW()
+               WHERE id = $3`,
+              [proofPath, bankAccountId, linkedOrderId]
+            );
+          }
+
+          const updatedSpecs = {
+            ...lockedSpecs,
+            quote_accepted_at: lockedSpecs.quote_accepted_at || new Date().toISOString(),
+            payment_submitted: true,
+            payment_rejected: false,
+            payment_rejection_reason: null,
+            payment_proof_url: proofPath,
+            payment_ref: body.payment_ref ? String(body.payment_ref).slice(0, 120) : "",
+            qr_code_ref: body.qr_code_ref
+              ? String(body.qr_code_ref).slice(0, 120)
+              : body.payment_ref
+              ? String(body.payment_ref).slice(0, 120)
+              : "",
+            bank_account_id: bankAccountId || lockedSpecs.bank_account_id || null,
+            payment_submitted_at: new Date().toISOString(),
+            production_stage: "payment_submitted",
+            workflow_stage: "payment_submitted",
+          };
+
+          const { rows: updatedRows } = await client.query(
+            `UPDATE public.designs
+             SET status = 'accepted',
+                 linked_order_id = COALESCE(linked_order_id, $2),
+                 specs_json = $3,
+                 updated_at = NOW()
+             WHERE id = $1
+             RETURNING *`,
+            [id, linkedOrderId, JSON.stringify(updatedSpecs)]
+          );
+          updated = updatedRows[0];
+          await client.query("COMMIT");
+        } catch (txErr) {
+          await client.query("ROLLBACK").catch(() => {});
+          throw txErr;
+        } finally {
+          client.release();
+        }
+
+        await notifyAdmins({
+          title: "Payment Screenshot Submitted for Custom Design!",
+          body: `Customer ${user.full_name || user.email} accepted the quote (${existing.quoted_price} ETB) and uploaded a payment screenshot for "${existing.title}". Verify to start production.`,
+          link: `/admin/designs?id=${id}`,
+        });
+
+        await logAuditEvent({
+          actorId: user.id,
+          action: "UPDATE_DESIGN",
+          entity: "designs",
+          entityId: id,
+          metadata: { action: "accept_and_submit_payment", linked_order_id: updated.linked_order_id },
+        });
+
+        return NextResponse.json({
+          success: true,
+          design: updated,
+          ...(createdOrder ? { order: createdOrder } : {}),
+        });
+      }
+
       // Customer submitting bank transfer proof screenshot
       if (body.action === "submit_payment") {
         if (existing.status !== "accepted") {
           return NextResponse.json(
             { error: "You must accept a quotation before submitting payment proof." },
             { status: 400 }
+          );
+        }
+        if (currentSpecs.payment_verified) {
+          return NextResponse.json(
+            { error: "Payment for this design has already been verified." },
+            { status: 409 }
           );
         }
 
@@ -492,6 +804,8 @@ export async function PATCH(
         const updatedSpecs = {
           ...currentSpecs,
           payment_submitted: true,
+          payment_rejected: false,
+          payment_rejection_reason: null,
           payment_proof_url: proofPath,
           payment_ref: body.payment_ref ? String(body.payment_ref).slice(0, 120) : "",
           qr_code_ref: body.qr_code_ref
@@ -509,7 +823,7 @@ export async function PATCH(
         await notifyAdmins({
           title: "Payment Proof Uploaded for Custom Packaging!",
           body: `Customer ${user.full_name || user.email} submitted bank slip for design "${existing.title}" (${existing.quoted_price} ETB). Please verify deposit.`,
-          link: "/admin/designs",
+          link: `/admin/designs?id=${id}`,
         });
       }
       // Customer accepting quotation (transactional FOR UPDATE lock to prevent duplicate orders)
@@ -611,7 +925,7 @@ export async function PATCH(
         await notifyAdmins({
           title: "Custom Design Quote Accepted!",
           body: `Customer ${user.full_name || user.email} accepted the quotation of ${existing.quoted_price} ETB for design "${existing.title}".`,
-          link: "/admin/designs",
+          link: `/admin/designs?id=${id}`,
         });
 
         await logAuditEvent({
@@ -641,7 +955,7 @@ export async function PATCH(
         await notifyAdmins({
           title: "Custom Design Quote Declined",
           body: `Customer ${user.full_name || user.email} declined the quote for design "${existing.title}".`,
-          link: "/admin/designs",
+          link: `/admin/designs?id=${id}`,
         });
       }
       // Customer confirming delivery option (Plant Pickup or Direct Delivery)
@@ -685,7 +999,7 @@ export async function PATCH(
               ? "Factory Pickup at Bole Showroom"
               : `Direct Van Delivery to ${String(delivery_address || currentSpecs.deliveryAddress || "").slice(0, 200)}`
           }.`,
-          link: "/admin/designs",
+          link: `/admin/designs?id=${id}`,
         });
       } else {
         return NextResponse.json(

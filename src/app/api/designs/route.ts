@@ -9,10 +9,13 @@ import { checkRateLimit } from "@/utils/rateLimit";
 const PROTECTED_SPECS_KEYS = new Set([
   "payment_verified",
   "payment_verified_at",
+  "payment_rejected",
+  "payment_rejection_reason",
   "accepted_by_admin",
   "accepted_by_admin_at",
   "designated_bank",
   "designated_bank_account_id",
+  "available_banks",
   "production_stage",
   "workflow_stage",
   "stage_history",
@@ -113,6 +116,25 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Invalid design file path." }, { status: 400 });
     }
 
+    const sanitizedSpecs =
+      user.role === "admin"
+        ? (specsJson && typeof specsJson === "object" && !Array.isArray(specsJson) ? specsJson : {})
+        : sanitizeClientSpecsJson(specsJson);
+
+    for (const partKey of ["logo_file_path", "reference_image_path", "dieline_file_path"] as const) {
+      const partVal = sanitizedSpecs[partKey];
+      if (partVal !== undefined && partVal !== null && String(partVal).trim() !== "") {
+        if (
+          !isValidStoragePathForUser(String(partVal).trim(), user.id, user.role, {
+            allowDraftSentinel: true,
+          })
+        ) {
+          return NextResponse.json({ error: `Invalid ${partKey} path.` }, { status: 400 });
+        }
+        sanitizedSpecs[partKey] = String(partVal).trim();
+      }
+    }
+
     const designTitle = (title && String(title).trim().slice(0, 200)) || "Custom Paper Packaging Design";
     const parsedGsm = gsm !== undefined ? Number(gsm) : 200;
     if (!Number.isFinite(parsedGsm) || parsedGsm < 30 || parsedGsm > 1500) {
@@ -133,7 +155,7 @@ export async function POST(request: NextRequest) {
         handle_type: handleType ? String(handleType).slice(0, 100) : "Twisted Kraft Cord",
         print_finish: printFinish ? String(printFinish).slice(0, 100) : "1-Color Screenprint",
         urgency: urgency ? String(urgency).slice(0, 100) : "Standard (7-10 Days)",
-        specs_json: user.role === "admin" ? (specsJson || {}) : sanitizeClientSpecsJson(specsJson),
+        specs_json: sanitizedSpecs,
         status: "new",
       })
       .select(`

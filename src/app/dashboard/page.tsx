@@ -346,13 +346,13 @@ function CustomerDashboardContent() {
                           Quoted at <strong className="text-[#8C4B31]">{d.quoted_price} ETB</strong>. Ready for review.
                         </p>
                       </div>
-                      <button
-                        onClick={() => setActiveTab("designs")}
+                      <Link
+                        href={`/dashboard/designs?id=${d.id}`}
                         className="btn-primary py-2.5 px-4 text-xs font-bold shrink-0 flex items-center gap-1"
                       >
-                        <span>Review Quote</span>
+                        <span>Review Quote &amp; Pay</span>
                         <ArrowRight size={13} />
-                      </button>
+                      </Link>
                     </div>
                   ))}
 
@@ -644,39 +644,48 @@ function CustomerDashboardContent() {
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                           <div className="p-3 bg-[#FAF7F2] rounded-xl border border-stone-200">
                             <span className="text-[10px] text-stone-400 uppercase font-bold block">Dimensions</span>
-                            <span className="font-bold text-stone-900">{parsed.dimensions || "Bespoke"}</span>
+                            <span className="font-bold text-stone-900">{(d as any).dimensions || parsed.dimensions || "Bespoke"}</span>
                           </div>
                           <div className="p-3 bg-[#FAF7F2] rounded-xl border border-stone-200">
                             <span className="text-[10px] text-stone-400 uppercase font-bold block">Paper Weight</span>
-                            <span className="font-bold text-stone-900">{parsed.paperWeight || "220 GSM"}</span>
+                            <span className="font-bold text-stone-900">{(d as any).gsm ? `${(d as any).gsm} GSM` : parsed.paperWeight || "220 GSM"}</span>
                           </div>
                           <div className="p-3 bg-[#FAF7F2] rounded-xl border border-stone-200">
-                            <span className="text-[10px] text-stone-400 uppercase font-bold block">Paper Shade</span>
-                            <span className="font-bold text-stone-900">{parsed.paperShade || "Artisan Kraft"}</span>
+                            <span className="text-[10px] text-stone-400 uppercase font-bold block">Handle Style</span>
+                            <span className="font-bold text-stone-900">{(d as any).handle_type || parsed.handleType || "Twisted Cord"}</span>
                           </div>
                           <div className="p-3 bg-[#FAF7F2] rounded-xl border border-stone-200">
                             <span className="text-[10px] text-stone-400 uppercase font-bold block">Volume</span>
-                            <span className="font-bold text-stone-900">{parsed.quantity ? Number(parsed.quantity).toLocaleString() : "Custom"} Units</span>
+                            <span className="font-bold text-stone-900">{(d as any).quantity || (parsed.quantity ? `${Number(parsed.quantity).toLocaleString()} Units` : "Custom")}</span>
                           </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-stone-100">
+                          <Link
+                            href={`/dashboard/designs?id=${d.id}`}
+                            className="px-4 py-2 rounded-full bg-[#1E3B2E] hover:bg-[#8C4B31] text-white text-xs font-bold transition-colors inline-flex items-center gap-1.5"
+                          >
+                            <span>Open Payment, Design Parts &amp; Tracking</span>
+                            <ArrowRight size={13} />
+                          </Link>
                         </div>
 
                         {d.status === "quoted" && (
                           <div className="p-4 bg-purple-50 rounded-2xl border border-purple-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                             <div>
-                              <p className="text-xs font-bold text-purple-950">Quotation Ready for Approval</p>
+                              <p className="text-xs font-bold text-purple-950">We Can Do It! Quotation Ready</p>
                               <p className="text-[11px] text-purple-800 mt-0.5">
-                                Our factory has quoted this custom run at <strong>{d.quoted_price} ETB</strong>. Accept quote to convert into an active order.
+                                Quoted Total: <strong>{d.quoted_price} ETB</strong>. Open the Designs Portal to see payment accounts and upload your screenshot.
                               </p>
                             </div>
                             <div className="flex items-center gap-2">
-                              <button
-                                onClick={() => handleRespondToQuote(d.id, "accept")}
-                                disabled={designActionId === d.id}
+                              <Link
+                                href={`/dashboard/designs?id=${d.id}`}
                                 className="px-5 py-2 rounded-full bg-[#1E3B2E] hover:bg-[#8C4B31] text-white text-xs font-bold transition-colors flex items-center gap-1 shadow-sm"
                               >
                                 <Check size={13} />
-                                <span>Accept Quote</span>
-                              </button>
+                                <span>Pay &amp; Upload Screenshot</span>
+                              </Link>
                               <button
                                 onClick={() => handleRespondToQuote(d.id, "decline")}
                                 disabled={designActionId === d.id}

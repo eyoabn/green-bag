@@ -8,6 +8,7 @@ import { User, ShoppingBag, BookOpen, LogOut, Menu, X, ArrowLeft, Sparkles, Laye
 import { createClient } from "@/utils/supabase/client";
 import { getCurrentUser, setLocalUser, AppUser } from "@/utils/auth";
 import { MobileBottomNav } from "@/components/MobileBottomNav";
+import NotificationBell from "@/components/NotificationBell";
 
 function DashboardLayoutContent({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -41,7 +42,7 @@ function DashboardLayoutContent({ children }: { children: React.ReactNode }) {
   const navItems = [
     { href: "/dashboard/orders", tabId: "orders", label: "My Orders & Receipts", icon: ShoppingBag },
     { href: "/dashboard/classes", tabId: "classes", label: "My Academy Workshops", icon: BookOpen },
-    { href: "/dashboard?tab=designs", tabId: "designs", label: "Custom 3D Designs", icon: Sparkles },
+    { href: "/dashboard/designs", tabId: "designs", label: "Custom 3D Designs", icon: Sparkles },
     { href: "/dashboard/notifications", tabId: "notifications", label: "Notifications & Alerts", icon: Bell },
   ];
 
@@ -70,13 +71,16 @@ function DashboardLayoutContent({ children }: { children: React.ReactNode }) {
           </div>
         </div>
 
-        <button
-          onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-          className="p-2 rounded-xl text-stone-700 bg-stone-100 hover:bg-stone-200 cursor-pointer"
-          aria-label="Toggle Portal Menu"
-        >
-          {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
-        </button>
+        <div className="flex items-center gap-2">
+          <NotificationBell />
+          <button
+            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+            className="p-2 rounded-xl text-stone-700 bg-stone-100 hover:bg-stone-200 cursor-pointer"
+            aria-label="Toggle Portal Menu"
+          >
+            {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
+          </button>
+        </div>
       </div>
 
       {/* Sidebar (Desktop Fixed + Mobile Collapsible Drawer) */}
@@ -135,7 +139,10 @@ function DashboardLayoutContent({ children }: { children: React.ReactNode }) {
         {/* Navigation Items */}
         <nav className="flex-1 px-4 py-4 space-y-1.5 text-xs">
           {navItems.map((item) => {
-            const isActive = pathname === item.href || (pathname === "/dashboard" && currentTab === item.tabId);
+            const isActive =
+              pathname === item.href ||
+              pathname.startsWith(`${item.href}/`) ||
+              (pathname === "/dashboard" && currentTab === item.tabId);
             const Icon = item.icon;
             return (
               <Link 
@@ -201,9 +208,27 @@ function DashboardLayoutContent({ children }: { children: React.ReactNode }) {
       )}
 
       {/* Main Content Stage */}
-      <main className="flex-1 min-w-0 w-full max-w-full overflow-x-hidden md:ml-64 p-3.5 sm:p-6 md:p-8 pb-24 md:pb-8">
-        {children}
-      </main>
+      <div className="flex-1 min-w-0 w-full max-w-full overflow-x-hidden md:ml-64 flex flex-col min-h-screen">
+        <header className="hidden md:flex h-16 bg-white border-b border-stone-200 px-8 items-center justify-between sticky top-0 z-20">
+          <div className="flex items-center gap-2 text-xs">
+            <span className="font-semibold uppercase tracking-wider text-stone-400">Customer Portal</span>
+            <span className="text-stone-300">/</span>
+            <span className="font-bold text-stone-800 capitalize">
+              {pathname === "/dashboard" ? "Overview" : pathname.replace("/dashboard/", "").replace(/-/g, " ")}
+            </span>
+          </div>
+          <div className="flex items-center gap-4">
+            <NotificationBell />
+            <div className="h-5 w-px bg-stone-200" />
+            <Link href="/design-submission" className="text-xs font-bold text-[#8C4B31] hover:underline">
+              + New Custom Design
+            </Link>
+          </div>
+        </header>
+        <main className="flex-1 min-w-0 w-full max-w-full overflow-x-hidden p-3.5 sm:p-6 md:p-8 pb-24 md:pb-8">
+          {children}
+        </main>
+      </div>
 
       {/* Mobile Primary Bottom Tab Navigation */}
       <MobileBottomNav role={user?.role} />

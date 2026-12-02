@@ -506,10 +506,18 @@ function DesignSubmissionForm() {
   // Submission Mode: Visual Builder vs Ready Artwork Upload
   const [studioMode, setStudioMode] = useState<"visual_builder" | "ready_upload">("visual_builder");
 
-  // Artwork & File State
-  const [artworkMode, setArtworkMode] = useState<"upload" | "need-draft">("upload");
+  // Detailed Bag Visual Parts & Assets
+  const [artworkMode, setArtworkMode] = useState<"upload" | "need-draft">("need-draft");
   const [file, setFile] = useState<File | null>(null);
   const [filePreview, setFilePreview] = useState<string | null>(null);
+  const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [logoPreview, setLogoPreview] = useState<string | null>(null);
+  const [refFile, setRefFile] = useState<File | null>(null);
+  const [refPreview, setRefPreview] = useState<string | null>(null);
+  const [frontSubtext, setFrontSubtext] = useState("");
+  const [sideText, setSideText] = useState("");
+  const [inkColor, setInkColor] = useState("Default Contrast");
+  const [logoPlacement, setLogoPlacement] = useState<"center" | "upper" | "lower">("center");
   const [notes, setNotes] = useState("");
 
   // Customer Contact & Delivery Address Details
@@ -672,38 +680,49 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
     setTimeout(() => setCopiedSpec(false), 2500);
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const selected = e.target.files?.[0];
-    if (!selected) return;
-
-    const allowed = [
-      "image/jpeg", 
-      "image/png", 
-      "image/webp", 
-      "image/svg+xml", 
-      "application/pdf", 
-      "application/postscript",
-      "application/illustrator"
-    ];
-    if (!allowed.includes(selected.type) && !selected.name.match(/\.(ai|eps|svg|pdf|png|jpg|jpeg|webp)$/i)) {
-      setErrorMsg("Please upload a PDF, AI, EPS, SVG, PNG, JPG, or WEBP design file.");
-      return;
+  const validateDesignAsset = (selected: File): boolean => {
+    const allowed = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
+    if (!allowed.includes(selected.type) && !selected.name.match(/\.(pdf|png|jpg|jpeg|webp)$/i)) {
+      setErrorMsg("Please upload a PNG, JPG, WEBP, or PDF file (max 4.5 MB).");
+      return false;
     }
     if (selected.size > 15 * 1024 * 1024) {
-      setErrorMsg("File exceeds the 15 MB size limit.");
-      return;
+      setErrorMsg("File exceeds the 15 MB client selection limit.");
+      return false;
     }
-
     setErrorMsg(null);
-    setFile(selected);
+    return true;
+  };
 
+  const readPreview = (selected: File, setter: (v: string | null) => void) => {
     if (selected.type.startsWith("image/")) {
       const reader = new FileReader();
-      reader.onload = () => setFilePreview(reader.result as string);
+      reader.onload = () => setter(reader.result as string);
       reader.readAsDataURL(selected);
     } else {
-      setFilePreview(null);
+      setter(null);
     }
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = e.target.files?.[0];
+    if (!selected || !validateDesignAsset(selected)) return;
+    setFile(selected);
+    readPreview(selected, setFilePreview);
+  };
+
+  const handleLogoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = e.target.files?.[0];
+    if (!selected || !validateDesignAsset(selected)) return;
+    setLogoFile(selected);
+    readPreview(selected, setLogoPreview);
+  };
+
+  const handleRefFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = e.target.files?.[0];
+    if (!selected || !validateDesignAsset(selected)) return;
+    setRefFile(selected);
+    readPreview(selected, setRefPreview);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -734,8 +753,8 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
       return;
     }
 
-    if (artworkMode === "upload" && !file) {
-      setErrorMsg("Please select your artwork file or switch to 'Request Dieline Drafting' below.");
+    if (studioMode === "ready_upload" && !file && !logoFile && !refFile) {
+      setErrorMsg("Please upload your artwork / picture file or switch to 'Design Bag Online' above.");
       return;
     }
 
@@ -743,16 +762,23 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
     setErrorMsg(null);
 
     try {
-      let uploadedFilePath = "spec-draft-pending-artwork";
-      if (file) {
-        const uploadRes = await uploadFileSafely(file, "designs");
-        if (!uploadRes.filePath) {
-          throw new Error("Failed to upload artwork file.");
-        }
-        uploadedFilePath = uploadRes.filePath;
-      }
+      const [dielineUpload, logoUpload, refUpload] = await Promise.all([
+        file ? uploadFileSafely(file, "designs") : Promise.resolve(null),
+        logoFile ? uploadFileSafely(logoFile, "designs") : Promise.resolve(null),
+        refFile ? uploadFileSafely(refFile, "designs") : Promise.resolve(null),
+      ]);
 
-      // Complete structured design specification payload
+      const uploadedDielinePath = dielineUpload?.filePath || null;
+      const uploadedLogoPath = logoUpload?.filePath || null;
+      const uploadedRefPath = refUpload?.filePath || null;
+
+      const uploadedFilePath =
+        uploadedDielinePath || uploadedRefPath || uploadedLogoPath || "spec-draft-pending-artwork";
+
+      const selectedPaperMeta =
+        activeColors.find((c) => c.id === paperColor) || activeColors[0] || studioConfig.paper_colors[0];
+
+      // Complete structured design specification payload including every visual part
       const payload = {
         title: title.trim(),
         filePath: uploadedFilePath,
@@ -768,11 +794,30 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
           contactPhone: contactPhone.trim(),
           deliveryAddress: deliveryAddress.trim(),
           companyBrand: companyBrand.trim() || title.trim(),
-          workflow_stage: "submitted",
           paperColor,
+          paperColorHex: selectedPaperMeta?.bgHex,
+          paperBorderHex: selectedPaperMeta?.borderHex,
           hasBottomCard,
           hasFoodLining,
-          artworkMode,
+          artworkMode: studioMode === "ready_upload" || Boolean(uploadedDielinePath || uploadedRefPath || uploadedLogoPath) ? "upload" : "need-draft",
+          studioMode,
+          logo_file_path: uploadedLogoPath,
+          reference_image_path: uploadedRefPath,
+          dieline_file_path: uploadedDielinePath,
+          design_parts: {
+            paperColor,
+            paperColorHex: selectedPaperMeta?.bgHex,
+            paperBorderHex: selectedPaperMeta?.borderHex,
+            handleType,
+            printFinish,
+            inkColor,
+            frontHeadline: (companyBrand.trim() || title.trim()).slice(0, 120),
+            frontSubtext: frontSubtext.trim().slice(0, 120),
+            sideText: sideText.trim().slice(0, 80),
+            logoPlacement,
+            hasBottomCard,
+            hasFoodLining,
+          },
           unitPriceEstimate,
           totalPriceEstimate,
           estimatedCurrency: "ETB",
@@ -851,10 +896,10 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
 
           <div className="flex flex-col sm:flex-row items-center gap-3">
             <Link
-              href="/dashboard?tab=designs"
+              href={submittedId && submittedId !== "submitted" ? `/dashboard/designs?id=${submittedId}` : "/dashboard/designs"}
               className="btn-primary w-full py-3.5 text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2"
             >
-              <span>Track in Account Portal</span>
+              <span>Track &amp; Pay in Designs Portal</span>
               <ArrowRight size={15} />
             </Link>
             <Link
@@ -933,9 +978,9 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
             {/* Step 1 */}
             <div className="p-3.5 bg-[#FAF7F2] rounded-2xl border border-stone-200/80">
               <span className="text-[10px] font-bold text-[#1E3B2E] uppercase block mb-1">Step 01</span>
-              <h4 className="font-bold text-stone-900">Submit Specs</h4>
+              <h4 className="font-bold text-stone-900">Submit Every Part</h4>
               <p className="text-[11px] text-stone-600 mt-1 leading-tight">
-                Enter size, kraft paper, upload logo or dieline, and provide your delivery contact info.
+                Pick size, color, handle, print style, upload your logo/photo, and add contact details.
               </p>
             </div>
 
@@ -944,34 +989,34 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
               <span className="text-[10px] font-bold text-[#8C4B31] uppercase block mb-1">Step 02</span>
               <h4 className="font-bold text-stone-900">&ldquo;We Can Do It!&rdquo;</h4>
               <p className="text-[11px] text-stone-600 mt-1 leading-tight">
-                Admin accepts design, dispatches feasibility confirmation and binding ETB quotation to pay.
+                Admin inspects all parts &amp; sends notification with formal ETB quote + company payment accounts.
               </p>
             </div>
 
             {/* Step 3 */}
             <div className="p-3.5 bg-[#FAF7F2] rounded-2xl border border-stone-200/80">
               <span className="text-[10px] font-bold text-[#1E3B2E] uppercase block mb-1">Step 03</span>
-              <h4 className="font-bold text-stone-900">QR Code / Payment</h4>
+              <h4 className="font-bold text-stone-900">Pay &amp; Screenshot</h4>
               <p className="text-[11px] text-stone-600 mt-1 leading-tight">
-                Transfer via CBE or Telebirr QR, upload receipt screenshot, and enter your QR reference code.
+                Send money to the listed bank/Telebirr account and upload your transfer screenshot.
               </p>
             </div>
 
             {/* Step 4 */}
             <div className="p-3.5 bg-[#FAF7F2] rounded-2xl border border-stone-200/80">
               <span className="text-[10px] font-bold text-[#8C4B31] uppercase block mb-1">Step 04</span>
-              <h4 className="font-bold text-stone-900">&ldquo;It Is On Doing&rdquo;</h4>
+              <h4 className="font-bold text-stone-900">Approve &amp; Produce</h4>
               <p className="text-[11px] text-stone-600 mt-1 leading-tight">
-                Admin verifies QR proof & confirms: <strong>It is on doing</strong> (active laser plates, printing & cutting).
+                Admin approves your screenshot and starts factory production right away.
               </p>
             </div>
 
             {/* Step 5 */}
             <div className="p-3.5 bg-[#FAF7F2] rounded-2xl border border-stone-200/80">
               <span className="text-[10px] font-bold text-[#1E3B2E] uppercase block mb-1">Step 05</span>
-              <h4 className="font-bold text-stone-900">QC & Delivery</h4>
+              <h4 className="font-bold text-stone-900">Finish &amp; Delivery</h4>
               <p className="text-[11px] text-stone-600 mt-1 leading-tight">
-                Inspect finish notice, and choose Bole showroom pickup or direct van delivery to your address.
+                When production finishes, choose factory pickup or direct delivery to your address.
               </p>
             </div>
           </div>
@@ -1042,7 +1087,7 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
                 )}
               </div>
               <p className="text-xs text-stone-500 mt-1 leading-relaxed">
-                Already have vector files prepared by your graphic designer? Upload your AI, PDF, CDR, or SVG dielines directly for factory verification and fast-track quote.
+                Already have finished artwork or vector export? Upload your PDF or high-res PNG/JPG/WEBP artwork file directly for factory verification and quote.
               </p>
             </div>
           </button>
@@ -1080,14 +1125,14 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
                     <span>Upload Ready Artwork / CAD Dieline File *</span>
                   </h3>
                   <p className="text-[11px] text-stone-500 mt-0.5">
-                    Upload your completed artwork or technical dieline file (.AI, .PDF, .CDR, .EPS, .SVG, .PNG, .PSD).
+                    Upload your completed artwork or technical dieline file (.PDF, .PNG, .JPG, .WEBP — max 4.5 MB).
                   </p>
                 </div>
 
                 <label className="border-2 border-dashed border-[#8C4B31]/40 hover:border-[#8C4B31] bg-amber-50/20 hover:bg-white rounded-2xl p-8 flex flex-col items-center justify-center cursor-pointer transition-colors text-center">
                   <input
                     type="file"
-                    accept="image/*,application/pdf,application/illustrator,application/postscript,.cdr,.ai,.eps,.psd,.zip"
+                    accept="image/png,image/jpeg,image/webp,application/pdf"
                     className="hidden"
                     onChange={handleFileChange}
                   />
@@ -1110,7 +1155,7 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
                         Drag and drop your ready artwork or click to browse
                       </p>
                       <p className="text-xs text-stone-500 mt-1">
-                        Supported: Adobe Illustrator (.AI), PDF, CorelDraw (.CDR), Vector EPS, High-Res PNG (up to 50 MB)
+                        Supported: Print-Ready PDF, High-Res PNG, JPG, WEBP (up to 4.5 MB)
                       </p>
                     </div>
                   )}
@@ -1489,37 +1534,180 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
               </div>
             </div>
 
-            {/* 9. Artwork & Dieline Upload */}
-            <div className="bg-white rounded-3xl p-6 sm:p-7 border border-stone-200/90 shadow-sm space-y-4">
-              <div className="flex items-center justify-between">
+            {/* 9. Brand Logo, Reference Picture, Bag Print Copy & Artwork */}
+            <div className="bg-white rounded-3xl p-6 sm:p-7 border border-stone-200/90 shadow-sm space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <h3 className="text-xs font-bold uppercase tracking-wider text-stone-900">
-                    9. Artwork & Brand Assets *
+                    9. Logo, Reference Picture &amp; Print Parts
                   </h3>
                   <p className="text-[11px] text-stone-500 mt-0.5">
-                    Upload your vector logo or ask Green Bag engineers to prepare the dieline.
+                    Upload your Brand Logo (previewed live on the bag), an inspiration photo/picture, and specify print copy &amp; ink colors. Our factory engineers see every single part.
                   </p>
                 </div>
 
-                <div className="flex items-center gap-1 bg-stone-100 p-1 rounded-xl text-xs font-semibold">
+                <div className="flex items-center gap-1 bg-stone-100 p-1 rounded-xl text-xs font-semibold shrink-0 self-start">
                   <button
                     type="button"
                     onClick={() => setArtworkMode("upload")}
-                    className={`px-3 py-1 rounded-lg transition-all ${
+                    className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
                       artworkMode === "upload" ? "bg-white text-stone-900 shadow-xs" : "text-stone-500"
                     }`}
                   >
-                    Upload File
+                    Upload Files
                   </button>
                   <button
                     type="button"
                     onClick={() => setArtworkMode("need-draft")}
-                    className={`px-3 py-1 rounded-lg transition-all ${
+                    className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
                       artworkMode === "need-draft" ? "bg-white text-stone-900 shadow-xs" : "text-stone-500"
                     }`}
                   >
-                    Draft For Me
+                    Draft Dieline For Me
                   </button>
+                </div>
+              </div>
+
+              {/* Dual Part Uploads: Logo + Reference Bag Picture */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {/* Part A: Brand Logo */}
+                <div className="p-4 rounded-2xl border border-stone-200 bg-[#FAF7F2] space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-stone-900 uppercase tracking-wider flex items-center gap-1.5">
+                      <Sparkles size={13} className="text-[#1E3B2E]" />
+                      <span>Part A: Brand Logo</span>
+                    </span>
+                    <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-white border border-stone-200 text-stone-600">
+                      PNG / JPG / WEBP / PDF
+                    </span>
+                  </div>
+                  <label className="border-2 border-dashed border-stone-300 hover:border-[#1E3B2E] bg-white rounded-xl p-4 flex flex-col items-center justify-center cursor-pointer transition-colors text-center">
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,application/pdf"
+                      className="hidden"
+                      onChange={handleLogoChange}
+                    />
+                    {logoPreview ? (
+                      <div className="flex items-center gap-2.5">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={logoPreview} alt="Logo Preview" className="w-12 h-12 object-contain rounded border border-stone-200" />
+                        <div className="text-left">
+                          <span className="block text-xs font-bold text-emerald-800 truncate max-w-[140px]">{logoFile?.name}</span>
+                          <span className="text-[10px] text-stone-500">Shown on live bag</span>
+                        </div>
+                      </div>
+                    ) : logoFile ? (
+                      <span className="text-xs font-bold text-emerald-800">{logoFile.name}</span>
+                    ) : (
+                      <div className="space-y-1">
+                        <ImageIcon size={22} className="mx-auto text-[#1E3B2E]" />
+                        <span className="block text-xs font-bold text-stone-800">Upload Your Logo</span>
+                        <span className="block text-[10px] text-stone-500">Appears live on bag preview (max 4.5 MB)</span>
+                      </div>
+                    )}
+                  </label>
+                </div>
+
+                {/* Part B: Reference Picture / Bag Inspiration Photo */}
+                <div className="p-4 rounded-2xl border border-stone-200 bg-[#FAF7F2] space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-stone-900 uppercase tracking-wider flex items-center gap-1.5">
+                      <ImageIcon size={13} className="text-[#8C4B31]" />
+                      <span>Part B: Reference Picture / Style</span>
+                    </span>
+                    <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-white border border-stone-200 text-stone-600">
+                      Optional Photo
+                    </span>
+                  </div>
+                  <label className="border-2 border-dashed border-stone-300 hover:border-[#8C4B31] bg-white rounded-xl p-4 flex flex-col items-center justify-center cursor-pointer transition-colors text-center">
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,application/pdf"
+                      className="hidden"
+                      onChange={handleRefFileChange}
+                    />
+                    {refPreview ? (
+                      <div className="flex items-center gap-2.5">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={refPreview} alt="Reference Preview" className="w-12 h-12 object-cover rounded border border-stone-200" />
+                        <div className="text-left">
+                          <span className="block text-xs font-bold text-emerald-800 truncate max-w-[140px]">{refFile?.name}</span>
+                          <span className="text-[10px] text-stone-500">Sent to admin review</span>
+                        </div>
+                      </div>
+                    ) : refFile ? (
+                      <span className="text-xs font-bold text-emerald-800">{refFile.name}</span>
+                    ) : (
+                      <div className="space-y-1">
+                        <Upload size={22} className="mx-auto text-[#8C4B31]" />
+                        <span className="block text-xs font-bold text-stone-800">Upload Reference Photo</span>
+                        <span className="block text-[10px] text-stone-500">Bag inspiration photo or sketch (max 4.5 MB)</span>
+                      </div>
+                    )}
+                  </label>
+                </div>
+              </div>
+
+              {/* Part C: Front Text, Side Gusset Text, Ink Color & Placement */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-stone-700 mb-1">
+                    Front Tagline / Subtext
+                  </label>
+                  <input
+                    type="text"
+                    value={frontSubtext}
+                    onChange={(e) => setFrontSubtext(e.target.value)}
+                    placeholder="e.g. Ethiopian Arabica"
+                    className="form-input text-xs"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-stone-700 mb-1">
+                    Side / Hang-Tag Copy
+                  </label>
+                  <input
+                    type="text"
+                    value={sideText}
+                    onChange={(e) => setSideText(e.target.value)}
+                    placeholder="e.g. @mybrand / Phone"
+                    className="form-input text-xs"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-stone-700 mb-1">
+                    Logo / Print Ink Color
+                  </label>
+                  <select
+                    value={inkColor}
+                    onChange={(e) => setInkColor(e.target.value)}
+                    className="form-input text-xs font-semibold"
+                  >
+                    <option value="Default Contrast">Auto Contrast Ink</option>
+                    <option value="Matte Black Ink">Matte Black Ink</option>
+                    <option value="Forest Green Ink">Forest Green Ink</option>
+                    <option value="White Soy Ink">White Soy Ink</option>
+                    <option value="Gold Foil">Metallic Gold Foil</option>
+                    <option value="Copper Foil">Metallic Copper Foil</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-stone-700 mb-1">
+                    Logo Position on Bag
+                  </label>
+                  <select
+                    value={logoPlacement}
+                    onChange={(e) => setLogoPlacement(e.target.value as "center" | "upper" | "lower")}
+                    className="form-input text-xs font-semibold"
+                  >
+                    <option value="center">Center Emblem</option>
+                    <option value="upper">Upper Panel</option>
+                    <option value="lower">Lower Accent</option>
+                  </select>
                 </div>
               </div>
 
@@ -1528,7 +1716,7 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
                   <label className="border-2 border-dashed border-stone-300 hover:border-[#1E3B2E] bg-[#FAF7F2] hover:bg-white rounded-2xl p-6 flex flex-col items-center justify-center cursor-pointer transition-colors text-center">
                     <input
                       type="file"
-                      accept="image/*,application/pdf,application/illustrator,application/postscript"
+                      accept="image/png,image/jpeg,image/webp,application/pdf"
                       className="hidden"
                       onChange={handleFileChange}
                     />
@@ -1540,16 +1728,16 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
                           <span>{file.name}</span>
                         </p>
                         <p className="text-[11px] text-stone-500 mt-1">
-                          {(file.size / 1024).toFixed(1)} KB • Click to change file
+                          {(file.size / 1024).toFixed(1)} KB • Click to change full artwork / dieline
                         </p>
                       </div>
                     ) : (
                       <div>
                         <p className="text-xs font-bold text-stone-800">
-                          Click or drag artwork file (PDF, AI, EPS, SVG, PNG, JPG)
+                          Full Artwork / CAD Dieline File (PDF, PNG, JPG, WEBP)
                         </p>
                         <p className="text-[11px] text-stone-500 mt-1">
-                          Vector files preferred for highest print sharpness (up to 15 MB)
+                          PDF vector export or high-res artwork up to 4.5 MB (optional if you uploaded logo/photo above)
                         </p>
                       </div>
                     )}
@@ -1562,7 +1750,7 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
                         alt="Artwork preview"
                         className="w-14 h-14 object-contain rounded-xl border border-stone-200 bg-white"
                       />
-                      <span className="text-xs text-stone-600 font-medium">Artwork loaded for live dieline placement</span>
+                      <span className="text-xs text-stone-600 font-medium">Artwork loaded for factory preflight review</span>
                     </div>
                   )}
                 </div>
@@ -1573,7 +1761,7 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
                     <span>Complimentary Dieline Drafting Service</span>
                   </p>
                   <p>
-                    No vector software needed! Describe your branding or email your logo sketch to our Addis Ababa design desk. We will draft full 3D and 2D printable dielines for your review.
+                    No vector CAD software needed! Our plant engineers will review your live bag preview, uploaded logo/reference picture, dimensions, paper color, and notes, and confirm feasibility with &ldquo;We Can Do It!&rdquo;.
                   </p>
                 </div>
               )}
@@ -1581,7 +1769,7 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
               {/* Special Instructions */}
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-stone-700 mb-1.5">
-                  Branding Notes & Special Instructions
+                  Branding Notes &amp; Special Instructions
                 </label>
                 <textarea
                   value={notes}
@@ -1714,15 +1902,28 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
                         />
                       )}
 
-                      {/* Top Fold / Gusset Line */}
+                      {/* Top Fold / Gusset Line & Side Hang Tag */}
                       <div className="w-full h-2 border-b border-black/15 opacity-60" />
+                      {sideText.trim() && (
+                        <div className="absolute -right-2 top-8 bg-amber-50 border border-amber-300 text-stone-800 px-2 py-0.5 rounded text-[9px] font-bold shadow-xs max-w-[95px] truncate">
+                          {sideText.trim()}
+                        </div>
+                      )}
 
                       {/* Complete Center Brand & Typography Placement (Logo + Brand Name + Finish) */}
-                      <div className="text-center w-full px-2 my-auto flex flex-col items-center justify-center gap-1.5">
-                        {filePreview && (
-                          <div className="p-1 rounded-md bg-white/40 backdrop-blur-xs border border-white/40 shadow-xs max-w-full">
+                      <div
+                        className={`text-center w-full px-2 flex flex-col items-center justify-center gap-1.5 ${
+                          logoPlacement === "upper"
+                            ? "mb-auto pt-2"
+                            : logoPlacement === "lower"
+                            ? "mt-auto pb-2"
+                            : "my-auto"
+                        }`}
+                      >
+                        {(logoPreview || filePreview) && (
+                          <div className="p-1 rounded-md bg-white/55 backdrop-blur-xs border border-white/50 shadow-xs max-w-full">
                             <img
-                              src={filePreview}
+                              src={logoPreview || filePreview || ""}
                               alt="Brand Logo"
                               className="max-h-14 max-w-full mx-auto object-contain drop-shadow-xs"
                             />
@@ -1731,17 +1932,22 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
 
                         <div className="w-full">
                           <span className={`font-serif text-sm font-black block tracking-wide truncate drop-shadow-xs ${selectedColorMeta.textClass}`}>
-                            {title.trim() || "Brand Name Here"}
+                            {companyBrand.trim() || title.trim() || "Brand Name Here"}
                           </span>
+                          {frontSubtext.trim() && (
+                            <span className={`text-[10px] font-semibold block truncate opacity-85 ${selectedColorMeta.textClass}`}>
+                              {frontSubtext.trim()}
+                            </span>
+                          )}
                           <span className={`text-[10px] uppercase font-bold tracking-widest block opacity-75 mt-0.5 ${selectedColorMeta.textClass}`}>
-                            {printFinish.split(" ")[0]} Finish
+                            {printFinish.split(" ")[0]}{inkColor !== "Default Contrast" ? ` • ${inkColor}` : " Finish"}
                           </span>
                         </div>
 
                         <div className="mt-1 px-2 py-0.5 rounded-full bg-black/10 text-[9px] font-semibold tracking-wider text-black/70 flex items-center gap-1">
-                          <span>Addis Ababa Plant</span>
+                          <span>{hasBottomCard ? "350g Base" : "Std Base"}</span>
                           <span>•</span>
-                          <span>100% Recyclable</span>
+                          <span>{hasFoodLining ? "Food Liner" : "100% Recyclable"}</span>
                         </div>
                       </div>
 

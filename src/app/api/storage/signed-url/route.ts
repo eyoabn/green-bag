@@ -55,7 +55,14 @@ export async function GET(request: NextRequest) {
         const res = await pool.query(
           `
           SELECT 1 FROM public.designs
-          WHERE submitted_by = $2 AND (file_path = $1 OR specs_json->>'payment_proof_url' = $1)
+          WHERE submitted_by = $2
+            AND (
+              file_path = $1
+              OR specs_json->>'payment_proof_url' = $1
+              OR specs_json->>'logo_file_path' = $1
+              OR specs_json->>'reference_image_path' = $1
+              OR specs_json->>'dieline_file_path' = $1
+            )
           LIMIT 1
           `,
           [path, user.id]

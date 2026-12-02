@@ -3,11 +3,17 @@ import { requireUser } from "@/utils/roles";
 import { pool } from "@/utils/db";
 import { isValidUUID } from "@/utils/validation";
 import { createLiveKitToken, getLiveKitConfig } from "@/utils/livekit";
+import { checkRateLimit } from "@/utils/rateLimit";
 
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ sessionId: string }> }
 ) {
+  const rl = await checkRateLimit(request, { limit: 30, windowMs: 60000, prefix: "live:token" });
+  if (!rl.allowed && rl.response) {
+    return rl.response;
+  }
+
   try {
     const { sessionId } = await params;
     if (!isValidUUID(sessionId)) {
@@ -17,7 +23,7 @@ export async function POST(
     const user = await requireUser();
 
     const { rows: sessRows } = await pool.query(
-      `SELECT id, title, teacher_id, status, livekit_room_name, type, starts_at
+      `SELECT id, title, teacher_id, status, livekit_room_name, type, starts_at, ends_at
        FROM public.class_sessions
        WHERE id = $1
        LIMIT 1`,
@@ -62,6 +68,13 @@ export async function POST(
       }
 
       const now = new Date();
+      const endTime = session.ends_at ? new Date(session.ends_at) : null;
+      if (session.status !== "live" && endTime && endTime.getTime() <= now.getTime()) {
+        return NextResponse.json({
+          error: "This live session's scheduled time has already ended.",
+        }, { status: 403 });
+      }
+
       const startTime = session.starts_at ? new Date(session.starts_at) : null;
       const isWithinTenMinutes = startTime ? (startTime.getTime() - now.getTime() <= 10 * 60 * 1000) : false;
 

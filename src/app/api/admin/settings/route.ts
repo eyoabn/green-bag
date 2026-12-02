@@ -321,7 +321,8 @@ export async function PATCH(request: NextRequest) {
       } 
     });
   } catch (err: any) {
+    console.error("Update settings error:", err);
     const status = err.status || 500;
-    return NextResponse.json({ error: err.message || "Failed to update settings" }, { status });
+    return NextResponse.json({ error: status < 500 ? err.message || "Failed to update settings" : "Failed to update settings" }, { status });
   }
 }

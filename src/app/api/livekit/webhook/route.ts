@@ -21,7 +21,8 @@ export async function POST(request: NextRequest) {
     try {
       event = await receiver.receive(rawBody, authHeader);
     } catch (err: any) {
-      return NextResponse.json({ error: "Invalid webhook signature: " + (err?.message || err) }, { status: 401 });
+      console.error("Invalid LiveKit webhook signature:", err);
+      return NextResponse.json({ error: "Invalid webhook signature" }, { status: 401 });
     }
 
     const roomName = event.room?.name;
@@ -30,7 +31,7 @@ export async function POST(request: NextRequest) {
     if (roomName) {
       if (eventType === "room_started") {
         await pool.query(
-          "UPDATE public.class_sessions SET status = 'live', updated_at = NOW() WHERE livekit_room_name = $1",
+          "UPDATE public.class_sessions SET status = 'live', updated_at = NOW() WHERE livekit_room_name = $1 AND status = 'scheduled'",
           [roomName]
         );
       } else if (eventType === "room_finished") {
@@ -43,6 +44,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ success: true, event: eventType, room: roomName });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message || "Webhook processing failed" }, { status: 500 });
+    console.error("LiveKit webhook processing error:", err);
+    return NextResponse.json({ error: "Webhook processing failed" }, { status: 500 });
   }
 }

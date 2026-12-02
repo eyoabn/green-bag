@@ -39,6 +39,7 @@ export async function POST(request: NextRequest) {
       windowMs: 60000,
       prefix: "auth:forgot:acct",
       identifier: trimmedEmail,
+      accountOnly: true,
     });
     if (!acctRl.allowed && acctRl.response) {
       return acctRl.response;

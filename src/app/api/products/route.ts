@@ -38,8 +38,10 @@ export async function GET(request: NextRequest) {
     const search = searchParams.get("search")?.trim() || "";
     const featured = searchParams.get("featured") === "true";
     const requestedAll = searchParams.get("all") === "true";
-    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
-    const pageSize = Math.min(100, Math.max(1, parseInt(searchParams.get("pageSize") || searchParams.get("limit") || "12", 10)));
+    const rawPage = parseInt(searchParams.get("page") || "1", 10);
+    const rawPageSize = parseInt(searchParams.get("pageSize") || searchParams.get("limit") || "12", 10);
+    const page = Math.max(1, Number.isFinite(rawPage) ? rawPage : 1);
+    const pageSize = Math.min(100, Math.max(1, Number.isFinite(rawPageSize) ? rawPageSize : 12));
     const offset = (page - 1) * pageSize;
 
     const conditions: string[] = ["is_deleted IS NOT TRUE"];
@@ -136,8 +138,10 @@ export async function GET(request: NextRequest) {
       const search = searchParams.get("search")?.trim() || "";
       const featured = searchParams.get("featured") === "true";
       const requestedAll = searchParams.get("all") === "true";
-      const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
-      const pageSize = Math.min(100, Math.max(1, parseInt(searchParams.get("pageSize") || searchParams.get("limit") || "12", 10)));
+      const rawPage = parseInt(searchParams.get("page") || "1", 10);
+      const rawPageSize = parseInt(searchParams.get("pageSize") || searchParams.get("limit") || "12", 10);
+      const page = Math.max(1, Number.isFinite(rawPage) ? rawPage : 1);
+      const pageSize = Math.min(100, Math.max(1, Number.isFinite(rawPageSize) ? rawPageSize : 12));
       const offset = (page - 1) * pageSize;
 
       let isAdmin = false;

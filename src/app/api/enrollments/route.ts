@@ -5,16 +5,19 @@ import { pool } from "@/utils/db";
 import { logAuditEvent } from "@/utils/audit";
 import { notifyAdmins, notifyUser } from "@/utils/notifications";
 import { isValidUUID, isValidStoragePathForUser } from "@/utils/validation";
+import { checkRateLimit } from "@/utils/rateLimit";
 
-async function isProofPathReusedByOtherUser(path: string, userId: string): Promise<boolean> {
+async function isProofPathReused(path: string, excludeEnrollmentId?: string): Promise<boolean> {
   const res = await pool.query(
     `
-    SELECT 1 FROM public.enrollments WHERE payment_proof_path = $1 AND student_id <> $2
+    SELECT 1 FROM public.enrollments WHERE payment_proof_path = $1 AND ($2::uuid IS NULL OR id <> $2)
     UNION ALL
-    SELECT 1 FROM public.orders WHERE payment_proof_path = $1 AND buyer_id <> $2
+    SELECT 1 FROM public.orders WHERE payment_proof_path = $1
+    UNION ALL
+    SELECT 1 FROM public.designs WHERE specs_json->>'payment_proof_url' = $1
     LIMIT 1
     `,
-    [path, userId]
+    [path, excludeEnrollmentId || null]
   );
   return res.rows.length > 0;
 }
@@ -155,6 +158,11 @@ export async function GET(request: NextRequest) {
 
 // POST /api/enrollments - Atomic class registration using PostgreSQL RPC
 export async function POST(request: NextRequest) {
+  const rl = await checkRateLimit(request, { limit: 15, windowMs: 60000, prefix: "enrollments:create" });
+  if (!rl.allowed && rl.response) {
+    return rl.response;
+  }
+
   try {
     const user = await requireUser();
     const body = await request.json().catch(() => ({}));
@@ -169,7 +177,7 @@ export async function POST(request: NextRequest) {
       if (!isValidStoragePathForUser(cleanProofPath, user.id, user.role)) {
         return NextResponse.json({ error: "Invalid payment proof file path." }, { status: 400 });
       }
-      if (await isProofPathReusedByOtherUser(cleanProofPath, user.id)) {
+      if (await isProofPathReused(cleanProofPath)) {
         return NextResponse.json({ error: "Invalid or already-claimed payment proof path." }, { status: 400 });
       }
     }
@@ -369,7 +377,7 @@ export async function PATCH(request: NextRequest) {
         if (!cleanProofPath || !isValidStoragePathForUser(cleanProofPath, user.id, user.role)) {
           return NextResponse.json({ error: "A valid receipt file path is required." }, { status: 400 });
         }
-        if (await isProofPathReusedByOtherUser(cleanProofPath, user.id)) {
+        if (await isProofPathReused(cleanProofPath, enrollmentId)) {
           return NextResponse.json({ error: "Invalid or already-claimed payment receipt path." }, { status: 400 });
         }
 

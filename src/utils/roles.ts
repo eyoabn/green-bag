@@ -80,15 +80,7 @@ export async function requireUser(): Promise<AuthenticatedUser> {
   }
 
   if (!profile) {
-    return {
-      id: user.id,
-      email: user.email || "",
-      full_name: (user.user_metadata?.full_name as string) || "Valued User",
-      phone: (user.user_metadata?.phone as string) || "",
-      avatar_url: "",
-      role: "customer",
-      is_active: true,
-    };
+    throw new AuthError("Account profile not found or unavailable.", 403);
   }
 
   if (!profile.is_active) {

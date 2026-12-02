@@ -4,6 +4,33 @@ import { createClient } from "@/utils/supabase/server";
 import { logAuditEvent } from "@/utils/audit";
 import { notifyAdmins } from "@/utils/notifications";
 import { isValidStoragePathForUser } from "@/utils/validation";
+import { checkRateLimit } from "@/utils/rateLimit";
+
+const PROTECTED_SPECS_KEYS = new Set([
+  "payment_verified",
+  "payment_verified_at",
+  "accepted_by_admin",
+  "accepted_by_admin_at",
+  "designated_bank",
+  "designated_bank_account_id",
+  "production_stage",
+  "workflow_stage",
+  "stage_history",
+  "finished_at",
+  "payment_submitted",
+  "payment_submitted_at",
+]);
+
+function sanitizeClientSpecsJson(raw: unknown): Record<string, unknown> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const cleaned: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (!PROTECTED_SPECS_KEYS.has(k)) {
+      cleaned[k] = v;
+    }
+  }
+  return cleaned;
+}
 
 // GET /api/designs - List designs by role (Admin sees all, Customer sees own)
 export async function GET(request: NextRequest) {
@@ -52,6 +79,11 @@ export async function GET(request: NextRequest) {
 
 // POST /api/designs - Submit a new custom design request
 export async function POST(request: NextRequest) {
+  const rl = await checkRateLimit(request, { limit: 15, windowMs: 60000, prefix: "designs:create" });
+  if (!rl.allowed && rl.response) {
+    return rl.response;
+  }
+
   try {
     const user = await requireUser();
     const body = await request.json().catch(() => ({}));
@@ -101,7 +133,7 @@ export async function POST(request: NextRequest) {
         handle_type: handleType ? String(handleType).slice(0, 100) : "Twisted Kraft Cord",
         print_finish: printFinish ? String(printFinish).slice(0, 100) : "1-Color Screenprint",
         urgency: urgency ? String(urgency).slice(0, 100) : "Standard (7-10 Days)",
-        specs_json: specsJson || {},
+        specs_json: user.role === "admin" ? (specsJson || {}) : sanitizeClientSpecsJson(specsJson),
         status: "new",
       })
       .select(`

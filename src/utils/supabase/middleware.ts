@@ -110,7 +110,12 @@ export async function updateSession(request: NextRequest) {
 
     // 1. Deactivated user protection
     if (user && !isActive) {
-      if (pathname.startsWith('/dashboard') || pathname.startsWith('/teacher') || pathname.startsWith('/admin')) {
+      if (
+        pathname.startsWith('/dashboard') ||
+        pathname.startsWith('/teacher') ||
+        pathname.startsWith('/admin') ||
+        pathname.startsWith('/profile')
+      ) {
         await supabase.auth.signOut();
         const url = request.nextUrl.clone()
         url.pathname = '/login'
@@ -168,8 +173,8 @@ export async function updateSession(request: NextRequest) {
       }
     }
 
-    // 5. /dashboard/* route protection (any authenticated active user)
-    if (pathname.startsWith('/dashboard')) {
+    // 5. /dashboard/* & /profile route protection (any authenticated active user)
+    if (pathname.startsWith('/dashboard') || pathname.startsWith('/profile')) {
       if (!user) {
         const url = request.nextUrl.clone()
         url.pathname = '/login'

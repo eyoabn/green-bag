@@ -14,8 +14,10 @@ export async function GET(request: NextRequest) {
     const search = searchParams.get("search")?.trim() || "";
     const roleFilter = searchParams.get("role") || "";
     const activeFilter = searchParams.get("active") || "";
-    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
-    const pageSize = Math.min(100, Math.max(1, parseInt(searchParams.get("pageSize") || "10", 10)));
+    const rawPage = parseInt(searchParams.get("page") || "1", 10);
+    const rawPageSize = parseInt(searchParams.get("pageSize") || "10", 10);
+    const page = Math.max(1, Number.isFinite(rawPage) ? rawPage : 1);
+    const pageSize = Math.min(100, Math.max(1, Number.isFinite(rawPageSize) ? rawPageSize : 10));
     const offset = (page - 1) * pageSize;
 
     const conditions: string[] = [];
@@ -292,17 +294,30 @@ export async function DELETE(request: NextRequest) {
     }
     const targetUser = userRes.rows[0];
 
-    // 2. Unassign from any class sessions where they are the instructor
-    await pool.query("UPDATE public.class_sessions SET teacher_id = NULL WHERE teacher_id = $1", [userId]);
+    // Execute cascading user deletion atomically in a transaction
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
 
-    // 3. Clean up notifications for this user
-    await pool.query("DELETE FROM public.notifications WHERE user_id = $1", [userId]);
+      // 2. Unassign from any class sessions where they are the instructor
+      await client.query("UPDATE public.class_sessions SET teacher_id = NULL WHERE teacher_id = $1", [userId]);
 
-    // 4. Delete profile
-    await pool.query("DELETE FROM public.profiles WHERE id = $1", [userId]);
+      // 3. Clean up notifications for this user
+      await client.query("DELETE FROM public.notifications WHERE user_id = $1", [userId]);
 
-    // 5. Delete from auth.users (if present)
-    await pool.query("DELETE FROM auth.users WHERE id = $1", [userId]);
+      // 4. Delete profile
+      await client.query("DELETE FROM public.profiles WHERE id = $1", [userId]);
+
+      // 5. Delete from auth.users (if present)
+      await client.query("DELETE FROM auth.users WHERE id = $1", [userId]);
+
+      await client.query("COMMIT");
+    } catch (txErr) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw txErr;
+    } finally {
+      client.release();
+    }
 
     // 6. Log audit event
     await logAuditEvent({

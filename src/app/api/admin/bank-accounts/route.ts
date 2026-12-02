@@ -92,8 +92,9 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ success: true, account });
   } catch (err: any) {
+    console.error("Create bank account error:", err);
     const status = err.status || 500;
-    return NextResponse.json({ error: err.message || "Failed to create bank account" }, { status });
+    return NextResponse.json({ error: status < 500 ? err.message || "Failed to create bank account" : "Failed to create bank account" }, { status });
   }
 }
 
@@ -146,8 +147,9 @@ export async function PATCH(request: NextRequest) {
 
     return NextResponse.json({ success: true, account });
   } catch (err: any) {
+    console.error("Update bank account error:", err);
     const status = err.status || 500;
-    return NextResponse.json({ error: err.message || "Failed to update bank account" }, { status });
+    return NextResponse.json({ error: status < 500 ? err.message || "Failed to update bank account" : "Failed to update bank account" }, { status });
   }
 }
 
@@ -197,7 +199,8 @@ export async function DELETE(request: NextRequest) {
 
     return NextResponse.json({ success: true });
   } catch (err: any) {
+    console.error("Delete bank account error:", err);
     const status = err.status || 500;
-    return NextResponse.json({ error: err.message || "Failed to delete bank account" }, { status });
+    return NextResponse.json({ error: status < 500 ? err.message || "Failed to delete bank account" : "Failed to delete bank account" }, { status });
   }
 }

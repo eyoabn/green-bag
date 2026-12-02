@@ -1,36 +1,35 @@
 import { type NextRequest, NextResponse } from 'next/server'
 import { updateSession } from '@/utils/supabase/middleware'
 
+const PROTECTED_PREFIXES = ['/admin', '/teacher', '/dashboard', '/profile']
+
 export async function proxy(request: NextRequest) {
   try {
     return await updateSession(request)
-  } catch (err) {
-    console.error('[proxy] Auth middleware error — failing closed:', err)
+  } catch {
     const pathname = request.nextUrl.pathname
     if (pathname.startsWith('/api/')) {
-      return NextResponse.json(
-        { error: 'Authentication service unavailable' },
-        { status: 503 }
-      )
+      return NextResponse.json({ error: 'Authentication service unavailable' }, { status: 503 })
     }
-    if (pathname === '/login') {
-      return NextResponse.next()
+    if (PROTECTED_PREFIXES.some((p) => pathname.startsWith(p))) {
+      const url = request.nextUrl.clone()
+      url.pathname = '/login'
+      url.searchParams.set('returnTo', pathname)
+      return NextResponse.redirect(url)
     }
-    const url = request.nextUrl.clone()
-    url.pathname = '/login'
-    url.searchParams.set('error', 'session_error')
-    return NextResponse.redirect(url)
+    return NextResponse.next()
   }
 }
 
 export const config = {
   matcher: [
     /*
-     * Match all request paths except for the ones starting with:
+     * Match all request paths except for static assets:
      * - _next/static (static files)
      * - _next/image (image optimization files)
      * - favicon.ico (favicon file)
+     * - /images/ (local public images)
      */
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|images/).*)',
   ],
 }

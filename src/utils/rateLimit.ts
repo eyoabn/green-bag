@@ -3,16 +3,21 @@ import { createHash } from "crypto";
 import { pool } from "@/utils/db";
 
 const memoryBuckets = new Map<string, { count: number; resetAt: number }>();
+const MAX_MEMORY_BUCKETS = 10000;
 
 function extractClientIp(request: NextRequest): string {
-  // Prefer platform-set single-IP headers before X-Forwarded-For
-  const vercelIp = request.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim();
-  const cfIp = request.headers.get("cf-connecting-ip")?.trim();
-  const realIp = request.headers.get("x-real-ip")?.trim();
+  // Only trust Vercel/Cloudflare single-IP headers when running on those platforms or explicitly enabled
+  const trustProxyHeaders =
+    process.env.VERCEL === "1" || process.env.TRUST_PROXY_IP_HEADERS === "true";
 
-  if (vercelIp) return vercelIp;
-  if (cfIp) return cfIp;
-  if (realIp) return realIp;
+  if (trustProxyHeaders) {
+    const vercelIp = request.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim();
+    const cfIp = request.headers.get("cf-connecting-ip")?.trim();
+    const realIp = request.headers.get("x-real-ip")?.trim();
+    if (vercelIp) return vercelIp;
+    if (cfIp) return cfIp;
+    if (realIp) return realIp;
+  }
 
   const forwardedFor = request.headers.get("x-forwarded-for");
   if (forwardedFor) {
@@ -49,6 +54,14 @@ function buildRateLimitResponse(limit: number, retryAfter: number): NextResponse
 
 function checkMemoryRateLimit(key: string, limit: number, windowSeconds: number) {
   const now = Date.now();
+  if (memoryBuckets.size >= MAX_MEMORY_BUCKETS) {
+    for (const [k, v] of memoryBuckets.entries()) {
+      if (v.resetAt <= now) memoryBuckets.delete(k);
+    }
+    if (memoryBuckets.size >= MAX_MEMORY_BUCKETS) {
+      memoryBuckets.clear();
+    }
+  }
   const existing = memoryBuckets.get(key);
   if (!existing || existing.resetAt <= now) {
     memoryBuckets.set(key, { count: 1, resetAt: now + windowSeconds * 1000 });
@@ -69,6 +82,7 @@ export async function checkRateLimit(
     windowMs?: number;
     prefix?: string;
     identifier?: string;
+    accountOnly?: boolean;
   } = {}
 ): Promise<{ allowed: boolean; remaining: number; reset: number; response?: NextResponse }> {
   const defaultLimit = process.env.NODE_ENV === "production" ? 30 : 500;
@@ -81,9 +95,12 @@ export async function checkRateLimit(
 
   const ip = extractClientIp(request);
   const identHash = options.identifier
-    ? `:${createHash("sha256").update(options.identifier.toLowerCase()).digest("hex").slice(0, 16)}`
+    ? createHash("sha256").update(options.identifier.toLowerCase()).digest("hex").slice(0, 16)
     : "";
-  const key = `${prefix}:${ip}${identHash}`;
+  const key =
+    options.accountOnly && identHash
+      ? `${prefix}:acct:${identHash}`
+      : `${prefix}:${ip}${identHash ? `:${identHash}` : ""}`;
 
   try {
     const { rows } = await pool.query(

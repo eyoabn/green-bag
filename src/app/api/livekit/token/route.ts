@@ -2,10 +2,16 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/utils/roles";
 import { pool } from "@/utils/db";
 import { createLiveKitToken } from "@/utils/livekit";
+import { checkRateLimit } from "@/utils/rateLimit";
 
 // Hardened LiveKit token endpoint: enforces active account, session membership,
 // verified payment enrollment, timing window, and binds identity strictly to user.id.
 export async function GET(request: NextRequest) {
+  const rl = await checkRateLimit(request, { limit: 30, windowMs: 60000, prefix: "livekit:token" });
+  if (!rl.allowed && rl.response) {
+    return rl.response;
+  }
+
   try {
     const user = await requireUser();
     const room = request.nextUrl.searchParams.get("room")?.trim();
@@ -16,7 +22,7 @@ export async function GET(request: NextRequest) {
 
     // Look up session matching this room name via server pool
     const { rows: sessRows } = await pool.query(
-      `SELECT id, title, teacher_id, status, livekit_room_name, starts_at
+      `SELECT id, title, teacher_id, status, livekit_room_name, starts_at, ends_at
        FROM public.class_sessions
        WHERE livekit_room_name = $1
        LIMIT 1`,
@@ -56,6 +62,14 @@ export async function GET(request: NextRequest) {
 
       if (session.status === "ended" || session.status === "cancelled") {
         return NextResponse.json({ error: "This live session has ended or been cancelled." }, { status: 403 });
+      }
+
+      const endTime = session.ends_at ? new Date(session.ends_at) : null;
+      if (session.status !== "live" && endTime && endTime.getTime() <= Date.now()) {
+        return NextResponse.json(
+          { error: "This live session's scheduled time has already ended." },
+          { status: 403 }
+        );
       }
 
       const startTime = session.starts_at ? new Date(session.starts_at) : null;

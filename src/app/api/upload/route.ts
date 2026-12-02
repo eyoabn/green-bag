@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { randomUUID } from "crypto";
 import { requireUser, requireRole } from "@/utils/roles";
 import { createClient } from "@/utils/supabase/server";
 import { checkRateLimit } from "@/utils/rateLimit";
@@ -70,6 +71,11 @@ function inspectMagicBytes(buffer: Buffer): { mime: string; ext: string } | null
 }
 
 export async function POST(request: NextRequest) {
+  const origin = request.headers.get("origin");
+  if (origin && origin !== request.nextUrl.origin) {
+    return NextResponse.json({ error: "Forbidden: cross-origin upload not allowed." }, { status: 403 });
+  }
+
   // Rate limit protection (20 uploads/minute)
   const rl = await checkRateLimit(request, { limit: 20, windowMs: 60000, prefix: "upload" });
   if (!rl.allowed && rl.response) {
@@ -134,7 +140,7 @@ export async function POST(request: NextRequest) {
       .replace(/[^a-zA-Z0-9_-]/g, "_")
       .slice(0, 32);
     const safeBase = rawBase || "file";
-    const cleanName = `${user.id}_${Date.now()}_${Math.random().toString(36).substring(2, 7)}_${safeBase}.${detected.ext}`;
+    const cleanName = `${user.id}_${Date.now()}_${randomUUID().slice(0, 8)}_${safeBase}.${detected.ext}`;
     const filePath = `${user.id}/${cleanName}`;
 
     const { error: uploadError } = await supabase.storage
@@ -173,7 +179,11 @@ export async function POST(request: NextRequest) {
       signedUrl: signedData?.signedUrl,
     });
   } catch (err: any) {
+    console.error("Upload error:", err);
     const status = err.status || 500;
-    return NextResponse.json({ error: err.message || "Failed to upload file" }, { status });
+    return NextResponse.json(
+      { error: status < 500 ? err.message || "Failed to upload file" : "Failed to upload file" },
+      { status }
+    );
   }
 }

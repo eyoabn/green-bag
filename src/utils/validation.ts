@@ -83,9 +83,8 @@ export function isValidStoragePathForUser(
     return false;
   }
 
-  // If the first path segment is a UUID, enforce that it belongs to the caller (unless admin)
-  const firstSegment = trimmed.split("/")[0];
-  if (isValidUUID(firstSegment) && role !== "admin" && firstSegment !== userId) {
+  // Non-admins must scope storage paths strictly under their own {userId}/ folder
+  if (role !== "admin" && !trimmed.startsWith(`${userId}/`)) {
     return false;
   }
 

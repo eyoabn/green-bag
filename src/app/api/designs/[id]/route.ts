@@ -422,6 +422,25 @@ export async function PATCH(
             { status: 400 }
           );
         }
+        if (!proofPath.startsWith("qr-ref://")) {
+          const reuseRes = await pool.query(
+            `
+            SELECT 1 FROM public.orders WHERE payment_proof_path = $1
+            UNION ALL
+            SELECT 1 FROM public.enrollments WHERE payment_proof_path = $1
+            UNION ALL
+            SELECT 1 FROM public.designs WHERE specs_json->>'payment_proof_url' = $1 AND id <> $2
+            LIMIT 1
+            `,
+            [proofPath, id]
+          );
+          if (reuseRes.rows.length > 0) {
+            return NextResponse.json(
+              { error: "Invalid or already-claimed payment proof path." },
+              { status: 400 }
+            );
+          }
+        }
 
         let bankAccountId: string | null = null;
         if (body.bank_account_id) {

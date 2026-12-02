@@ -181,7 +181,8 @@ export async function GET() {
       recentPendingOrders: recentPendingOrders || [],
     });
   } catch (err: any) {
+    console.error("Dashboard stats error:", err);
     const status = err.status || 500;
-    return NextResponse.json({ error: err.message || "Failed to load dashboard statistics" }, { status });
+    return NextResponse.json({ error: status < 500 ? err.message || "Failed to load dashboard statistics" : "Failed to load dashboard statistics" }, { status });
   }
 }

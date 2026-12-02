@@ -113,7 +113,8 @@ export async function GET(request: NextRequest) {
       recentEvents,
     });
   } catch (err: any) {
+    console.error("Database inspection error:", err);
     const status = err.status || 500;
-    return NextResponse.json({ error: err.message || "Failed to inspect database state" }, { status });
+    return NextResponse.json({ error: status < 500 ? err.message || "Failed to inspect database state" : "Failed to inspect database state" }, { status });
   }
 }

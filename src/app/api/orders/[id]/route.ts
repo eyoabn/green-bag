@@ -17,15 +17,17 @@ const VALID_TRANSITIONS: Record<string, string[]> = {
   cancelled: [],
 };
 
-async function isProofReusedByOtherUser(path: string, userId: string): Promise<boolean> {
+async function isProofReused(path: string, excludeOrderId: string): Promise<boolean> {
   const res = await pool.query(
     `
-    SELECT 1 FROM public.orders WHERE payment_proof_path = $1 AND buyer_id <> $2
+    SELECT 1 FROM public.orders WHERE payment_proof_path = $1 AND id <> $2
     UNION ALL
-    SELECT 1 FROM public.enrollments WHERE payment_proof_path = $1 AND student_id <> $2
+    SELECT 1 FROM public.enrollments WHERE payment_proof_path = $1
+    UNION ALL
+    SELECT 1 FROM public.designs WHERE specs_json->>'payment_proof_url' = $1
     LIMIT 1
     `,
-    [path, userId]
+    [path, excludeOrderId]
   );
   return res.rows.length > 0;
 }
@@ -236,7 +238,7 @@ export async function PATCH(
         if (!cleanProofPath || !isValidStoragePathForUser(cleanProofPath, user.id, user.role)) {
           return NextResponse.json({ error: "A valid payment proof path is required." }, { status: 400 });
         }
-        if (await isProofReusedByOtherUser(cleanProofPath, user.id)) {
+        if (await isProofReused(cleanProofPath, orderId)) {
           return NextResponse.json({ error: "Invalid or already-claimed payment proof path." }, { status: 400 });
         }
 

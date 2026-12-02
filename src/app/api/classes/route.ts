@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { randomUUID } from "crypto";
 import { createClient } from "@/utils/supabase/server";
 import { requireRole } from "@/utils/roles";
 import { pool } from "@/utils/db";
@@ -214,7 +215,7 @@ export async function POST(request: NextRequest) {
 
     const roomName =
       type === "live"
-        ? `arenguade-live-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`
+        ? `arenguade-live-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`
         : null;
 
     const cleanLocation =

@@ -15,8 +15,10 @@ export async function GET(request: NextRequest) {
     const entity = searchParams.get("entity")?.trim() || "";
     const startDate = searchParams.get("startDate")?.trim() || "";
     const endDate = searchParams.get("endDate")?.trim() || "";
-    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
-    const limit = Math.min(100, Math.max(5, parseInt(searchParams.get("limit") || "20", 10)));
+    const rawPage = parseInt(searchParams.get("page") || "1", 10);
+    const rawLimit = parseInt(searchParams.get("limit") || "20", 10);
+    const page = Math.max(1, Number.isFinite(rawPage) ? rawPage : 1);
+    const limit = Math.min(100, Math.max(5, Number.isFinite(rawLimit) ? rawLimit : 20));
     const offset = (page - 1) * limit;
 
     const whereClauses: string[] = [];
@@ -125,7 +127,7 @@ export async function GET(request: NextRequest) {
     console.error("Audit log API error:", err);
     const status = err.status || 500;
     return NextResponse.json(
-      { error: err.message || "Failed to load audit logs" },
+      { error: status < 500 ? err.message || "Failed to load audit logs" : "Failed to load audit logs" },
       { status }
     );
   }

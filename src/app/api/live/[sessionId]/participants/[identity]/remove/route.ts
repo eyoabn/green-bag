@@ -10,8 +10,8 @@ export async function POST(
 ) {
   try {
     const { sessionId, identity } = await params;
-    if (!isValidUUID(sessionId)) {
-      return NextResponse.json({ error: "Invalid session ID." }, { status: 400 });
+    if (!isValidUUID(sessionId) || !isValidUUID(identity)) {
+      return NextResponse.json({ error: "Invalid session ID or participant identity." }, { status: 400 });
     }
 
     const user = await requireUser();

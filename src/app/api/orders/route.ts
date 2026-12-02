@@ -5,6 +5,7 @@ import { pool } from "@/utils/db";
 import { logAuditEvent } from "@/utils/audit";
 import { notifyAdmins, notifyUser } from "@/utils/notifications";
 import { isValidUUID, isValidStoragePathForUser } from "@/utils/validation";
+import { checkRateLimit } from "@/utils/rateLimit";
 import { z } from "zod";
 
 const createOrderSchema = z.object({
@@ -39,15 +40,17 @@ const VALID_TRANSITIONS: Record<string, string[]> = {
   cancelled: [],
 };
 
-async function isProofReusedByOtherUser(path: string, userId: string): Promise<boolean> {
+async function isProofReused(path: string, excludeOrderId?: string): Promise<boolean> {
   const res = await pool.query(
     `
-    SELECT 1 FROM public.orders WHERE payment_proof_path = $1 AND buyer_id <> $2
+    SELECT 1 FROM public.orders WHERE payment_proof_path = $1 AND ($2::uuid IS NULL OR id <> $2)
     UNION ALL
-    SELECT 1 FROM public.enrollments WHERE payment_proof_path = $1 AND student_id <> $2
+    SELECT 1 FROM public.enrollments WHERE payment_proof_path = $1
+    UNION ALL
+    SELECT 1 FROM public.designs WHERE specs_json->>'payment_proof_url' = $1
     LIMIT 1
     `,
-    [path, userId]
+    [path, excludeOrderId || null]
   );
   return res.rows.length > 0;
 }
@@ -171,6 +174,11 @@ export async function GET(request: NextRequest) {
 
 // POST /api/orders - Place a new order with server-computed pricing & snapshots
 export async function POST(request: NextRequest) {
+  const rl = await checkRateLimit(request, { limit: 15, windowMs: 60000, prefix: "orders:create" });
+  if (!rl.allowed && rl.response) {
+    return rl.response;
+  }
+
   try {
     const user = await requireUser();
     const body = await request.json().catch(() => ({}));
@@ -201,8 +209,20 @@ export async function POST(request: NextRequest) {
       if (!isValidStoragePathForUser(cleanProofPath, user.id, user.role)) {
         return NextResponse.json({ error: "Invalid payment proof file path." }, { status: 400 });
       }
-      if (await isProofReusedByOtherUser(cleanProofPath, targetBuyerId)) {
+      if (await isProofReused(cleanProofPath)) {
         return NextResponse.json({ error: "Invalid or already-claimed payment proof path." }, { status: 400 });
+      }
+    } else if (user.role !== "admin") {
+      // Prevent unpaid inventory-starvation DoS by capping concurrent unpaid pending orders per user
+      const pendingRes = await pool.query(
+        `SELECT COUNT(*)::int AS cnt FROM public.orders WHERE buyer_id = $1 AND status = 'pending_payment'`,
+        [targetBuyerId]
+      );
+      if ((pendingRes.rows[0]?.cnt || 0) >= 5) {
+        return NextResponse.json(
+          { error: "You have too many unpaid pending orders. Please upload payment proof or cancel an existing pending order first." },
+          { status: 429 }
+        );
       }
     }
 
@@ -229,7 +249,8 @@ export async function POST(request: NextRequest) {
       if (!rpcError && rpcData) {
         atomicResult = rpcData;
       } else if (rpcError) {
-        return NextResponse.json({ error: rpcError.message || "Order placement failed." }, { status: 400 });
+        const safeMsg = rpcError.code === "P0001" ? rpcError.message : "Order placement failed.";
+        return NextResponse.json({ error: safeMsg || "Order placement failed." }, { status: 400 });
       } else {
         const { rows: rpcRows } = await pool.query(
           `SELECT public.create_order_atomic(
@@ -251,7 +272,8 @@ export async function POST(request: NextRequest) {
         atomicResult = rpcRows[0]?.result;
       }
     } catch (dbErr: any) {
-      const msg = dbErr?.message || "Order placement failed.";
+      console.error("Order placement DB error:", dbErr);
+      const msg = dbErr?.code === "P0001" && dbErr?.message ? dbErr.message : "Order placement failed.";
       return NextResponse.json({ error: msg }, { status: 400 });
     }
 
@@ -388,7 +410,7 @@ export async function PATCH(request: NextRequest) {
         if (!cleanProofPath || !isValidStoragePathForUser(cleanProofPath, user.id, user.role)) {
           return NextResponse.json({ error: "A valid payment proof path is required." }, { status: 400 });
         }
-        if (await isProofReusedByOtherUser(cleanProofPath, user.id)) {
+        if (await isProofReused(cleanProofPath, orderId)) {
           return NextResponse.json({ error: "Invalid or already-claimed payment proof path." }, { status: 400 });
         }
 

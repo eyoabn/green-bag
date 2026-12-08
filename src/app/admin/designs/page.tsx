@@ -4,7 +4,11 @@ import { useState, useEffect, useMemo, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { sanitizeHref } from "@/utils/validation";
+import { useLanguage } from "@/context/LanguageContext";
 import BagDesignBlueprint from "@/components/BagDesignBlueprint";
+import { ProductionTimeline, PRODUCTION_PIPELINE } from "@/components/ProductionTimeline";
+import { getNextProductionStage } from "@/utils/orderWorkflowRules";
+import { PRODUCT_TYPE_LABELS, type ProductType } from "@/utils/productTypes";
 import {
   PenTool,
   FileText,
@@ -115,6 +119,8 @@ function getWorkflowBucket(design: DesignItem, specs: Record<string, any>): Work
 }
 
 function AdminDesignsContent() {
+  const { language } = useLanguage();
+  const isAm = language === "am";
   const searchParams = useSearchParams();
   const focusedDesignId = searchParams?.get("id") || null;
 
@@ -128,10 +134,18 @@ function AdminDesignsContent() {
 
   // Per-design form state
   const [quotePrices, setQuotePrices] = useState<Record<string, string>>({});
+  const [depositAmounts, setDepositAmounts] = useState<Record<string, string>>({});
+  const [expectedProdTimes, setExpectedProdTimes] = useState<Record<string, string>>({});
   const [adminReplies, setAdminReplies] = useState<Record<string, string>>({});
   const [selectedBankAccounts, setSelectedBankAccounts] = useState<Record<string, string>>({});
   const [rejectReasons, setRejectReasons] = useState<Record<string, string>>({});
   const [showRejectBox, setShowRejectBox] = useState<Record<string, boolean>>({});
+  const [stageLocations, setStageLocations] = useState<Record<string, string>>({});
+  const [stageExpectedDates, setStageExpectedDates] = useState<Record<string, string>>({});
+  const [stageNotes, setStageNotes] = useState<Record<string, string>>({});
+  const [showCorrectBox, setShowCorrectBox] = useState<Record<string, boolean>>({});
+  const [correctTargets, setCorrectTargets] = useState<Record<string, string>>({});
+  const [correctReasons, setCorrectReasons] = useState<Record<string, string>>({});
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
 
   // Expanded design blueprint sections
@@ -181,6 +195,8 @@ function AdminDesignsContent() {
       }
 
       const quotes: Record<string, string> = {};
+      const deposits: Record<string, string> = {};
+      const prodTimes: Record<string, string> = {};
       const replies: Record<string, string> = {};
       const designatedBanks: Record<string, string> = {};
       const defaultBlueprints: Record<string, boolean> = {};
@@ -188,6 +204,8 @@ function AdminDesignsContent() {
       loadedDesigns.forEach((d) => {
         const specs = parseDesignSpecs(d);
         if (d.quoted_price) quotes[d.id] = String(d.quoted_price);
+        if (specs.deposit_amount) deposits[d.id] = String(specs.deposit_amount);
+        if (specs.expected_production_time) prodTimes[d.id] = String(specs.expected_production_time);
         if (d.admin_reply) replies[d.id] = d.admin_reply;
         if (specs.designated_bank_account_id) {
           designatedBanks[d.id] = specs.designated_bank_account_id;
@@ -203,6 +221,8 @@ function AdminDesignsContent() {
       });
 
       setQuotePrices(quotes);
+      setDepositAmounts(deposits);
+      setExpectedProdTimes(prodTimes);
       setAdminReplies(replies);
       setSelectedBankAccounts(designatedBanks);
       setExpandedBlueprints((prev) => ({ ...defaultBlueprints, ...prev }));
@@ -270,22 +290,45 @@ function AdminDesignsContent() {
 
   const handleAcceptAndQuote = async (id: string) => {
     const rawPrice = quotePrices[id];
-    if (!rawPrice || isNaN(Number(rawPrice)) || Number(rawPrice) <= 0) {
-      showToast("error", "Please enter a valid binding quoted price in ETB before approving.");
+    const priceNum = Number(rawPrice);
+    if (!rawPrice || !Number.isFinite(priceNum) || priceNum <= 0) {
+      showToast(
+        "error",
+        isAm
+          ? "እባክዎ ትክክለኛ የዋጋ ግምት (ETB) ያስገቡ።"
+          : "Please enter a valid binding quoted price in ETB before approving."
+      );
+      return;
+    }
+
+    const rawDeposit = depositAmounts[id];
+    const depositNum = Number(rawDeposit);
+    if (!rawDeposit || !Number.isFinite(depositNum) || depositNum <= 0 || depositNum > priceNum) {
+      showToast(
+        "error",
+        isAm
+          ? "እባክዎ ከጠቅላላ ዋጋ ያልበለጠ ትክክለኛ የቅድመ ክፍያ መጠን (ETB) ያስገቡ።"
+          : "Please enter a valid deposit amount (ETB) greater than 0 and not exceeding total price."
+      );
+      return;
+    }
+
+    const prodTime = (expectedProdTimes[id] || "").trim();
+    if (!prodTime) {
+      showToast(
+        "error",
+        isAm
+          ? "እባክዎ የሚጠበቀውን የማምረቻ ጊዜ ያስገቡ (ለምሳሌ 7-10 የስራ ቀናት)።"
+          : "Please enter the expected production time (e.g. 7-10 business days)."
+      );
       return;
     }
 
     const targetBankId = selectedBankAccounts[id] || bankAccounts[0]?.id || null;
     const targetBank = bankAccounts.find((b) => b.id === targetBankId) || bankAccounts[0];
     const defaultNote = targetBank
-      ? `We can do it! Our team verified every part of your design and can manufacture it. Total: ${Number(
-          rawPrice
-        ).toLocaleString()} ETB. Please transfer payment to ${targetBank.bank_name} (${
-          targetBank.account_number
-        }) or another official company account below and upload your screenshot.`
-      : `We can do it! Our team verified every part of your design. Total: ${Number(
-          rawPrice
-        ).toLocaleString()} ETB. Please send payment and upload your screenshot.`;
+      ? `We can do it! Our team verified every part of your design. Total: ${priceNum.toLocaleString()} ETB, Deposit: ${depositNum.toLocaleString()} ETB, Expected Production Time: ${prodTime}. Please transfer to ${targetBank.bank_name} (${targetBank.account_number}) or another official company account below and upload your screenshot.`
+      : `We can do it! Total: ${priceNum.toLocaleString()} ETB, Deposit: ${depositNum.toLocaleString()} ETB, Expected Production Time: ${prodTime}. Please send payment and upload your screenshot.`;
 
     setActionLoadingId(id);
     try {
@@ -294,7 +337,9 @@ function AdminDesignsContent() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "accept_and_quote",
-          quoted_price: Number(rawPrice),
+          quoted_price: priceNum,
+          deposit_amount: depositNum,
+          expected_production_time: prodTime,
           admin_reply: adminReplies[id]?.trim() || defaultNote,
           bank_account_id: targetBankId,
         }),
@@ -305,7 +350,9 @@ function AdminDesignsContent() {
       await loadDesigns();
       showToast(
         "success",
-        `Sent "We Can Do It!" notification + ${Number(rawPrice).toLocaleString()} ETB quote & payment accounts to customer.`
+        isAm
+          ? `ዋጋ (${priceNum.toLocaleString()} ETB) እና የቅድመ ክፍያ መረጃ ለደንበኛው ተልኳል።`
+          : `Sent quote (${priceNum.toLocaleString()} ETB, deposit ${depositNum.toLocaleString()} ETB, ${prodTime}) & payment accounts to customer.`
       );
     } catch (err: any) {
       showToast("error", err.message || "Failed to accept and quote design.");
@@ -315,9 +362,16 @@ function AdminDesignsContent() {
   };
 
   const handleDeclineDesign = async (id: string) => {
-    const reason =
-      adminReplies[id]?.trim() ||
-      "Unfortunately our factory cannot produce this exact specification right now.";
+    const reason = (adminReplies[id] || "").trim();
+    if (!reason) {
+      showToast(
+        "error",
+        isAm
+          ? "ዲዛይኑን ውድቅ ለማድረግ እባክዎ መጀመሪያ ምክንያቱን በመልእክት ሳጥኑ ውስጥ ይጻፉ።"
+          : "Please enter a denial reason in the reply message box before declining."
+      );
+      return;
+    }
     if (!confirm(`Decline this design and notify customer?\nReason: "${reason}"`)) return;
 
     setActionLoadingId(id);
@@ -331,7 +385,10 @@ function AdminDesignsContent() {
       if (!res.ok) throw new Error(data.error || "Failed to decline design.");
 
       await loadDesigns();
-      showToast("success", "Design marked as declined and customer notified.");
+      showToast(
+        "success",
+        isAm ? "ዲዛይኑ ውድቅ ተደርጓል እና ለደንበኛው ማሳወቂያ ተልኳል።" : "Design marked as declined and customer notified."
+      );
     } catch (err: any) {
       showToast("error", err.message || "Could not decline design.");
     } finally {
@@ -391,9 +448,16 @@ function AdminDesignsContent() {
   };
 
   const handleRejectPayment = async (id: string) => {
-    const reason =
-      rejectReasons[id]?.trim() ||
-      "Payment screenshot is unclear or transaction reference does not match. Please upload a clearer transfer receipt.";
+    const reason = (rejectReasons[id] || "").trim();
+    if (!reason) {
+      showToast(
+        "error",
+        isAm
+          ? "ክፍያውን ውድቅ ለማድረግ እባክዎ ምክንያት ያስገቡ።"
+          : "Please enter a rejection reason before rejecting the payment screenshot."
+      );
+      return;
+    }
     setActionLoadingId(id);
     try {
       const res = await fetch(`/api/designs/${id}`, {
@@ -406,7 +470,12 @@ function AdminDesignsContent() {
 
       setShowRejectBox((prev) => ({ ...prev, [id]: false }));
       await loadDesigns();
-      showToast("success", "Payment screenshot rejected; customer notified to re-upload.");
+      showToast(
+        "success",
+        isAm
+          ? "የክፍያ ደረሰኝ ውድቅ ተደርጓል፤ ደንበኛው እንደገና እንዲልክ ማሳወቂያ ተልኳል።"
+          : "Payment screenshot rejected; customer notified to re-upload."
+      );
     } catch (err: any) {
       showToast("error", err.message || "Failed to reject payment.");
     } finally {
@@ -420,15 +489,74 @@ function AdminDesignsContent() {
       const res = await fetch(`/api/designs/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "advance_stage", stage }),
+        body: JSON.stringify({
+          action: "advance_stage",
+          stage,
+          location: (stageLocations[id] || "").trim() || undefined,
+          expected_date: (stageExpectedDates[id] || "").trim() || undefined,
+          note: (stageNotes[id] || "").trim() || undefined,
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to advance stage.");
 
+      setStageLocations((prev) => ({ ...prev, [id]: "" }));
+      setStageExpectedDates((prev) => ({ ...prev, [id]: "" }));
+      setStageNotes((prev) => ({ ...prev, [id]: "" }));
       await loadDesigns();
-      showToast("success", `Stage updated to "${stage}". Customer notified.`);
+      showToast(
+        "success",
+        isAm
+          ? `ደረጃው ወደ "${stage.replace(/_/g, " ")}" ተዘምኗል። ደንበኛው ማሳወቂያ ደርሶታል።`
+          : `Stage updated to "${stage.replace(/_/g, " ")}". Customer notified.`
+      );
     } catch (err: any) {
       showToast("error", err.message || "Failed to update production stage.");
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  const handleCorrectStage = async (id: string, fallbackStage: string) => {
+    const targetStage = correctTargets[id] || fallbackStage;
+    const reason = (correctReasons[id] || "").trim();
+    if (!reason) {
+      showToast(
+        "error",
+        isAm
+          ? "የተሳሳተውን ደረጃ ለማረም እባክዎ ምክንያት ያስገቡ።"
+          : "A reason is required to correct a mistaken stage."
+      );
+      return;
+    }
+
+    setActionLoadingId(id);
+    try {
+      const res = await fetch(`/api/designs/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "correct_stage",
+          stage: targetStage,
+          reason,
+          location: (stageLocations[id] || "").trim() || undefined,
+          expected_date: (stageExpectedDates[id] || "").trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to correct stage.");
+
+      setShowCorrectBox((prev) => ({ ...prev, [id]: false }));
+      setCorrectReasons((prev) => ({ ...prev, [id]: "" }));
+      await loadDesigns();
+      showToast(
+        "success",
+        isAm
+          ? "የምርት ደረጃው ታርሟል እና በታሪክ ተመዝግቧል።"
+          : "Stage corrected and recorded in history. Customer notified."
+      );
+    } catch (err: any) {
+      showToast("error", err.message || "Failed to correct stage.");
     } finally {
       setActionLoadingId(null);
     }
@@ -759,17 +887,12 @@ function AdminDesignsContent() {
                     <span className="flex items-center gap-1.5">
                       <QrCode size={14} className="text-blue-700" />
                       <span>
-                        <strong>Step 3 — Payment Screenshot Received:</strong> Inspect the customer&apos;s bank receipt below and approve to start production.
+                        <strong>{isAm ? "ደረጃ 3 — የክፍያ ደረሰኝ ደርሷል:" : "Step 3 — Payment Screenshot Received:"}</strong>{" "}
+                        {isAm
+                          ? "ከታች ያለውን ደረሰኝ ያረጋግጡ።"
+                          : "Inspect the customer's bank receipt below to approve or reject."}
                       </span>
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => handleVerifyPayment(design.id)}
-                      disabled={actionLoadingId === design.id}
-                      className="px-3.5 py-1.5 rounded-full bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold cursor-pointer"
-                    >
-                      Approve &amp; Start Production
-                    </button>
                   </div>
                 )}
 
@@ -778,20 +901,12 @@ function AdminDesignsContent() {
                     <span className="flex items-center gap-1.5">
                       <Truck size={14} className="text-emerald-700" />
                       <span>
-                        <strong>Customer Selected Delivery:</strong>{" "}
+                        <strong>{isAm ? "ደንበኛው የመረጠው የማድረስ መንገድ:" : "Customer Selected Delivery:"}</strong>{" "}
                         {specsObj.delivery_preference.option === "pickup"
                           ? "Factory Pickup at Bole Showroom"
                           : `Direct Delivery to ${specsObj.delivery_preference.address}`}
                       </span>
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => handleAdvanceStage(design.id, "delivered")}
-                      disabled={actionLoadingId === design.id}
-                      className="px-3.5 py-1.5 rounded-full bg-[#1E3B2E] hover:bg-[#8C4B31] text-white text-[11px] font-bold cursor-pointer"
-                    >
-                      Mark Delivered
-                    </button>
                   </div>
                 )}
 
@@ -803,6 +918,17 @@ function AdminDesignsContent() {
                         <span className="font-mono text-xs font-bold text-stone-500 bg-stone-100 px-2.5 py-0.5 rounded-full border border-stone-200">
                           #{design.id.substring(0, 8)}
                         </span>
+                        {(() => {
+                          const pt: ProductType = (design as any).product_type || specsObj.product_type || "paper_bag";
+                          const label = PRODUCT_TYPE_LABELS[pt] || PRODUCT_TYPE_LABELS.paper_bag;
+                          return (
+                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#FAF7F2] text-[#1E3B2E] border border-[#d9d2c7]">
+                              {isAm ? label.am : label.en}
+                              {pt === "corrugated_box" && specsObj.flute_grade ? ` • ${specsObj.flute_grade} Flute` : ""}
+                              {pt === "safety_box" && specsObj.capacity ? ` • ${specsObj.capacity}` : ""}
+                            </span>
+                          );
+                        })()}
                         <span className={`px-3 py-0.5 rounded-full text-[11px] border ${badge.cls}`}>
                           {badge.label}
                         </span>
@@ -926,23 +1052,36 @@ function AdminDesignsContent() {
                         {specsObj.totalPriceEstimate && (
                           <button
                             type="button"
-                            onClick={() =>
+                            onClick={() => {
+                              const est = Number(specsObj.totalPriceEstimate);
                               setQuotePrices((prev) => ({
                                 ...prev,
-                                [design.id]: String(specsObj.totalPriceEstimate),
-                              }))
-                            }
+                                [design.id]: String(est),
+                              }));
+                              if (!depositAmounts[design.id]) {
+                                setDepositAmounts((prev) => ({
+                                  ...prev,
+                                  [design.id]: String(Math.round(est * 0.5)),
+                                }));
+                              }
+                              if (!expectedProdTimes[design.id]) {
+                                setExpectedProdTimes((prev) => ({
+                                  ...prev,
+                                  [design.id]: design.urgency || "7-10 business days",
+                                }));
+                              }
+                            }}
                             className="text-[11px] font-bold px-3 py-1 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-950 cursor-pointer"
                           >
-                            Use Client Estimate ({Number(specsObj.totalPriceEstimate).toLocaleString()} ETB)
+                            {isAm ? "የደንበኛውን ግምት ተጠቀም" : "Use Client Estimate"} ({Number(specsObj.totalPriceEstimate).toLocaleString()} ETB)
                           </button>
                         )}
                       </div>
 
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
                           <label className="text-[11px] font-bold uppercase tracking-wider text-stone-700 block mb-1">
-                            Confirmed Price to Pay (ETB) *
+                            {isAm ? "ጠቅላላ የዋጋ ግምት (ETB) *" : "Confirmed Price to Pay (ETB) *"}
                           </label>
                           <div className="relative">
                             <input
@@ -962,7 +1101,42 @@ function AdminDesignsContent() {
 
                         <div>
                           <label className="text-[11px] font-bold uppercase tracking-wider text-stone-700 block mb-1">
-                            Primary Highlighted Payment Account (All {bankAccounts.length} Active Accounts Shared):
+                            {isAm ? "የቅድመ ክፍያ መጠን (ETB) *" : "Required Deposit Amount (ETB) *"}
+                          </label>
+                          <div className="relative">
+                            <input
+                              type="number"
+                              placeholder="e.g. 22500"
+                              value={depositAmounts[design.id] ?? ""}
+                              onChange={(e) =>
+                                setDepositAmounts({ ...depositAmounts, [design.id]: e.target.value })
+                              }
+                              className="w-full p-2.5 text-xs bg-white border border-stone-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#8C4B31]/30 font-mono font-bold text-stone-900"
+                            />
+                            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-bold text-stone-400">
+                              ETB
+                            </span>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="text-[11px] font-bold uppercase tracking-wider text-stone-700 block mb-1">
+                            {isAm ? "የሚጠበቀው የማምረቻ ጊዜ *" : "Expected Production Time *"}
+                          </label>
+                          <input
+                            type="text"
+                            placeholder={isAm ? "ለምሳሌ 7-10 የስራ ቀናት" : "e.g. 7-10 business days"}
+                            value={expectedProdTimes[design.id] ?? ""}
+                            onChange={(e) =>
+                              setExpectedProdTimes({ ...expectedProdTimes, [design.id]: e.target.value })
+                            }
+                            className="w-full p-2.5 text-xs bg-white border border-stone-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#8C4B31]/30 font-medium text-stone-900"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="text-[11px] font-bold uppercase tracking-wider text-stone-700 block mb-1">
+                            {isAm ? "ዋና የባንክ አካውንት:" : `Primary Payment Account (${bankAccounts.length} Active):`}
                           </label>
                           <select
                             value={selectedBankAccounts[design.id] || (bankAccounts[0]?.id ?? "")}
@@ -1021,28 +1195,23 @@ function AdminDesignsContent() {
                         />
                       </div>
 
-                      <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-stone-200">
-                        <div className="flex flex-wrap items-center gap-2.5">
-                          <button
-                            type="button"
-                            onClick={() => handleAcceptAndQuote(design.id)}
-                            disabled={actionLoadingId === design.id || !quotePrices[design.id]}
-                            className="px-5 py-2.5 rounded-xl bg-[#1E3B2E] hover:bg-[#8C4B31] disabled:opacity-40 text-white text-xs font-bold transition-all shadow-sm flex items-center gap-2 cursor-pointer"
-                          >
-                            <CheckCircle2 size={15} />
-                            <span>We Can Do It! Send Quote &amp; Payment Accounts</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleUpdateStatusAndQuote(design.id)}
-                            disabled={actionLoadingId === design.id}
-                            className="px-4 py-2.5 rounded-xl bg-white hover:bg-stone-100 border border-stone-300 text-stone-800 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <Check size={14} />
-                            <span>Save Note Only</span>
-                          </button>
-                        </div>
+                      <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#d9d2c7]">
+                        <button
+                          type="button"
+                          onClick={() => handleAcceptAndQuote(design.id)}
+                          disabled={
+                            actionLoadingId === design.id ||
+                            !quotePrices[design.id] ||
+                            !depositAmounts[design.id] ||
+                            !(expectedProdTimes[design.id] || "").trim()
+                          }
+                          className="px-5 py-2.5 rounded-xl bg-[#8C4B31] hover:bg-[#1E3B2E] disabled:opacity-40 text-white text-xs font-bold transition-all shadow-sm flex items-center gap-2 cursor-pointer"
+                        >
+                          <CheckCircle2 size={15} />
+                          <span>
+                            {isAm ? "ተቀበል እና ዋጋ ላክ" : "Accept & Send Quote"}
+                          </span>
+                        </button>
 
                         <button
                           type="button"
@@ -1051,7 +1220,7 @@ function AdminDesignsContent() {
                           className="px-4 py-2.5 rounded-xl bg-white hover:bg-red-50 border border-red-200 text-red-700 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
                         >
                           <Ban size={14} />
-                          <span>Cannot Manufacture (Decline)</span>
+                          <span>{isAm ? "ውድቅ አድርግ (ምክንያት ያስፈልጋል)" : "Cannot Manufacture (Decline)"}</span>
                         </button>
                       </div>
                     </div>
@@ -1100,14 +1269,22 @@ function AdminDesignsContent() {
 
                           <p className="text-xs text-stone-600 flex flex-wrap items-center gap-2">
                             <span>
-                              <strong>Ref:</strong>{" "}
+                              <strong>{isAm ? "የሚጠበቅ ክፍያ:" : "Expected Amount:"}</strong>{" "}
+                              <span className="font-mono font-bold text-[#1E3B2E] bg-white px-2 py-0.5 rounded border border-emerald-200">
+                                {specsObj.deposit_amount
+                                  ? `${Number(specsObj.deposit_amount).toLocaleString()} ETB ${isAm ? "ቅድመ ክፍያ" : "Deposit"} (Total ${Number(design.quoted_price || 0).toLocaleString()} ETB)`
+                                  : `${Number(design.quoted_price || 0).toLocaleString()} ETB`}
+                              </span>
+                            </span>
+                            <span>
+                              <strong>{isAm ? "የግብይት መለያ:" : "Ref:"}</strong>{" "}
                               <span className="font-mono bg-white px-2 py-0.5 rounded border border-stone-200">
                                 {specsObj.qr_code_ref || specsObj.payment_ref || "No reference entered"}
                               </span>
                             </span>
                             {specsObj.payment_submitted_at && (
                               <span>
-                                • Submitted: {new Date(specsObj.payment_submitted_at).toLocaleString()}
+                                • {isAm ? "የተላከበት:" : "Submitted:"} {new Date(specsObj.payment_submitted_at).toLocaleString()}
                               </span>
                             )}
                           </p>
@@ -1200,95 +1377,192 @@ function AdminDesignsContent() {
                   )}
 
                   {/* SECTION 4: Step 4 & 5 Live Production & Delivery Management */}
-                  {isPaymentVerified && (
-                    <div className="p-5 bg-white rounded-2xl border-2 border-[#1E3B2E]/20 shadow-xs space-y-4">
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 pb-3">
-                        <div className="flex items-center gap-2">
-                          <Layers size={16} className="text-[#1E3B2E]" />
-                          <h3 className="text-xs font-bold text-stone-900 uppercase tracking-wider">
-                            Factory Production Progress &amp; Delivery Control
-                          </h3>
-                        </div>
-                        <span className="text-[11px] font-bold text-[#1E3B2E] bg-emerald-50 border border-emerald-200 px-3 py-0.5 rounded-full">
-                          Stage: {currentStage.replace(/_/g, " ")}
-                        </span>
-                      </div>
+                  {isPaymentVerified && (() => {
+                    const nextStage = getNextProductionStage(currentStage);
+                    const nextStageMeta = PRODUCTION_PIPELINE.find((s) => s.id === nextStage);
+                    const defaultCorrectTarget =
+                      PRODUCTION_PIPELINE.find((s) => s.id !== currentStage)?.id || "plate_engraving";
 
-                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-                        {MANUFACTURING_STAGES.map((st, idx) => {
-                          const currentIdx = MANUFACTURING_STAGES.findIndex((s) => s.id === currentStage);
-                          const isCurrent = currentStage === st.id;
-                          const isCompleted = currentIdx >= 0 && idx < currentIdx;
-
-                          return (
-                            <button
-                              key={st.id}
-                              type="button"
-                              onClick={() => handleAdvanceStage(design.id, st.id)}
-                              disabled={actionLoadingId === design.id}
-                              className={`p-3 rounded-2xl text-left border text-xs transition-all cursor-pointer flex flex-col justify-between ${
-                                isCurrent
-                                  ? "bg-[#1E3B2E] text-white border-[#1E3B2E] shadow-sm font-bold"
-                                  : isCompleted
-                                  ? "bg-emerald-50 border-emerald-200 text-emerald-900 font-semibold"
-                                  : "bg-[#FAF7F2] hover:bg-stone-100 text-stone-700 border-stone-200"
-                              }`}
-                            >
-                              <span className="text-[10px] font-mono opacity-70 block">Step {idx + 1}</span>
-                              <span className="font-bold text-[11px] leading-tight mt-1">{st.label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-
-                      <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-stone-100">
-                        <div className="flex flex-wrap items-center gap-2.5">
-                          {currentStage !== "ready_for_delivery" && currentStage !== "delivered" && (
-                            <button
-                              type="button"
-                              onClick={() => handleMarkFinished(design.id)}
-                              disabled={actionLoadingId === design.id}
-                              className="px-5 py-2.5 rounded-xl bg-[#8C4B31] hover:bg-[#6D3823] text-white text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
-                            >
-                              <PackageCheck size={15} />
-                              <span>Finish Production &amp; Notify Customer for Delivery</span>
-                            </button>
-                          )}
-
-                          {currentStage === "ready_for_delivery" && (
-                            <button
-                              type="button"
-                              onClick={() => handleAdvanceStage(design.id, "delivered")}
-                              disabled={actionLoadingId === design.id}
-                              className="px-5 py-2.5 rounded-xl bg-[#1E3B2E] hover:bg-[#8C4B31] text-white text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
-                            >
-                              <Truck size={15} />
-                              <span>Mark Order Delivered &amp; Completed</span>
-                            </button>
-                          )}
-                        </div>
-
-                        {specsObj.delivery_preference ? (
-                          <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 text-xs text-emerald-950 flex flex-wrap items-center gap-2">
-                            <Truck size={14} className="text-emerald-700 shrink-0" />
-                            <span>
-                              Customer Delivery Choice:{" "}
-                              <strong>
-                                {specsObj.delivery_preference.option === "pickup"
-                                  ? "Factory Pickup at Bole Showroom"
-                                  : `Direct Delivery to ${specsObj.delivery_preference.address}`}
-                              </strong>{" "}
-                              ({specsObj.delivery_preference.phone || specsObj.contactPhone || "No phone"})
-                            </span>
+                    return (
+                      <div className="p-4 sm:p-5 bg-white rounded-2xl border-2 border-[#1E3B2E]/20 shadow-xs space-y-5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 pb-3">
+                          <div className="flex items-center gap-2">
+                            <Layers size={16} className="text-[#1E3B2E]" />
+                            <h3 className="text-xs font-bold text-stone-900 uppercase tracking-wider">
+                              {isAm ? "የምርት ሂደት እና የማድረስ ቁጥጥር" : "Factory Production Timeline & Delivery Control"}
+                            </h3>
                           </div>
-                        ) : currentStage === "ready_for_delivery" ? (
-                          <span className="text-xs font-semibold text-amber-800 bg-amber-50 px-3 py-1.5 rounded-xl border border-amber-200">
-                            Waiting for customer to select Pickup vs Direct Delivery...
+                          <span className="text-[11px] font-bold text-[#1E3B2E] bg-emerald-50 border border-emerald-200 px-3 py-0.5 rounded-full">
+                            {isAm ? "ደረጃ:" : "Stage:"} {currentStage.replace(/_/g, " ")}
                           </span>
-                        ) : null}
+                        </div>
+
+                        <ProductionTimeline
+                          currentStage={currentStage}
+                          stageHistory={Array.isArray(specsObj.stage_history) ? specsObj.stage_history : []}
+                          currentLocation={specsObj.current_location}
+                          expectedDate={specsObj.expected_date}
+                        />
+
+                        {nextStage && (
+                          <div className="p-4 rounded-2xl bg-[#FAF7F2] border border-stone-200 space-y-3">
+                            <div className="text-xs font-bold text-stone-800 uppercase tracking-wider">
+                              {isAm ? "ወደ ቀጣይ ደረጃ ይለፉ (በአንድ ጊዜ አንድ ደረጃ)" : "Advance One Stage"}
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                              <div>
+                                <label className="block text-[10px] font-bold text-stone-600 uppercase mb-1">
+                                  {isAm ? "ቦታ / ክፍል (አማራጭ)" : "Location / Station (Optional)"}
+                                </label>
+                                <input
+                                  type="text"
+                                  placeholder="e.g. Addis Ababa Plant - Press 2"
+                                  value={stageLocations[design.id] ?? ""}
+                                  onChange={(e) =>
+                                    setStageLocations((prev) => ({ ...prev, [design.id]: e.target.value }))
+                                  }
+                                  className="w-full p-2.5 rounded-xl border border-stone-300 bg-white text-xs"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block text-[10px] font-bold text-stone-600 uppercase mb-1">
+                                  {isAm ? "የሚጠበቅ ቀን (አማራጭ)" : "Expected Date (Optional)"}
+                                </label>
+                                <input
+                                  type="date"
+                                  value={stageExpectedDates[design.id] ?? ""}
+                                  onChange={(e) =>
+                                    setStageExpectedDates((prev) => ({ ...prev, [design.id]: e.target.value }))
+                                  }
+                                  className="w-full p-2.5 rounded-xl border border-stone-300 bg-white text-xs"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block text-[10px] font-bold text-stone-600 uppercase mb-1">
+                                  {isAm ? "ማስታወሻ (አማራጭ)" : "Note (Optional)"}
+                                </label>
+                                <input
+                                  type="text"
+                                  placeholder="e.g. Ink calibration completed"
+                                  value={stageNotes[design.id] ?? ""}
+                                  onChange={(e) =>
+                                    setStageNotes((prev) => ({ ...prev, [design.id]: e.target.value }))
+                                  }
+                                  className="w-full p-2.5 rounded-xl border border-stone-300 bg-white text-xs"
+                                />
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => handleAdvanceStage(design.id, nextStage)}
+                                disabled={actionLoadingId === design.id}
+                                className="px-5 py-2.5 rounded-xl bg-[#1E3B2E] hover:bg-[#8C4B31] text-white text-xs font-bold transition-all shadow-sm flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                              >
+                                <ArrowRight size={14} />
+                                <span>
+                                  {isAm
+                                    ? `ወደ ${nextStageMeta?.am || nextStage} ቀይር`
+                                    : `Advance to ${nextStageMeta?.en || nextStage}`}
+                                </span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setShowCorrectBox((prev) => ({ ...prev, [design.id]: !prev[design.id] }))
+                                }
+                                className="px-3.5 py-2 rounded-xl bg-white hover:bg-amber-50 border border-stone-300 text-stone-700 text-xs font-bold cursor-pointer"
+                              >
+                                {isAm ? "የተሳሳተ ደረጃ አርም" : "Correct Mistaken Stage"}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {!nextStage && (
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setShowCorrectBox((prev) => ({ ...prev, [design.id]: !prev[design.id] }))
+                              }
+                              className="px-3.5 py-2 rounded-xl bg-white hover:bg-amber-50 border border-stone-300 text-stone-700 text-xs font-bold cursor-pointer"
+                            >
+                              {isAm ? "የተሳሳተ ደረጃ አርም" : "Correct Mistaken Stage"}
+                            </button>
+                          </div>
+                        )}
+
+                        {showCorrectBox[design.id] && (
+                          <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 space-y-3 text-xs">
+                            <div className="font-bold text-amber-950">
+                              {isAm ? "የተሳሳተ ደረጃን በምክንያት ያርሙ (በታሪክ ይቀመጣል)" : "Correct Mistaken Stage (Reason Required & Kept in History)"}
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <select
+                                value={correctTargets[design.id] || defaultCorrectTarget}
+                                onChange={(e) =>
+                                  setCorrectTargets((prev) => ({ ...prev, [design.id]: e.target.value }))
+                                }
+                                className="p-2.5 rounded-xl border border-amber-300 bg-white text-xs font-semibold"
+                              >
+                                {PRODUCTION_PIPELINE.filter((s) => s.id !== currentStage).map((s) => (
+                                  <option key={s.id} value={s.id}>
+                                    {isAm ? s.am : s.en}
+                                  </option>
+                                ))}
+                              </select>
+                              <input
+                                type="text"
+                                placeholder={isAm ? "የማረሚያ ምክንያት *" : "Reason for correction *"}
+                                value={correctReasons[design.id] ?? ""}
+                                onChange={(e) =>
+                                  setCorrectReasons((prev) => ({ ...prev, [design.id]: e.target.value }))
+                                }
+                                className="p-2.5 rounded-xl border border-amber-300 bg-white text-xs"
+                              />
+                            </div>
+                            <div className="flex justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleCorrectStage(design.id, defaultCorrectTarget)}
+                                disabled={actionLoadingId === design.id}
+                                className="px-4 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold cursor-pointer"
+                              >
+                                {isAm ? "እርማት አስቀምጥ እና ደንበኛውን አሳውቅ" : "Save Correction & Notify Customer"}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-stone-100">
+                          {specsObj.delivery_preference ? (
+                            <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 text-xs text-emerald-950 flex flex-wrap items-center gap-2">
+                              <Truck size={14} className="text-emerald-700 shrink-0" />
+                              <span>
+                                {isAm ? "የደንበኛ የማድረስ ምርጫ:" : "Customer Delivery Choice:"}{" "}
+                                <strong>
+                                  {specsObj.delivery_preference.option === "pickup"
+                                    ? "Factory Pickup at Bole Showroom"
+                                    : `Direct Delivery to ${specsObj.delivery_preference.address}`}
+                                </strong>{" "}
+                                ({specsObj.delivery_preference.phone || specsObj.contactPhone || "No phone"})
+                              </span>
+                            </div>
+                          ) : currentStage === "ready_for_delivery" ? (
+                            <span className="text-xs font-semibold text-amber-800 bg-amber-50 px-3 py-1.5 rounded-xl border border-amber-200">
+                              {isAm ? "ደንበኛው የመረከቢያ መንገድ እስኪመርጥ በመጠበቅ ላይ..." : "Waiting for customer to select Pickup vs Direct Delivery..."}
+                            </span>
+                          ) : <span />}
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    );
+                  })()}
                 </div>
               </div>
             );

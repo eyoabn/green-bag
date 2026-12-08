@@ -22,6 +22,7 @@ import {
 import { getCurrentUser, setLocalUser, AppUser } from "@/utils/auth";
 import NotificationBell from "@/components/NotificationBell";
 import { useLanguage } from "@/context/LanguageContext";
+import { BRAND_CONFIG } from "@/config/brand";
 import { useCart } from "@/context/CartContext";
 
 export default function Navbar() {
@@ -86,7 +87,7 @@ export default function Navbar() {
               />
             </div>
             <span className="font-serif text-lg sm:text-xl font-bold tracking-tight text-[#1E3B2E] group-hover:text-[#8C4B31] transition-colors leading-none">
-              Arenguade
+              {BRAND_CONFIG.shortName}
             </span>
           </Link>
 
@@ -346,7 +347,7 @@ export default function Navbar() {
 
             {/* Factory Hotline Click to Call */}
             <a 
-              href="tel:+251911741618" 
+              href={BRAND_CONFIG.contactPhoneHref} 
               className="flex items-center justify-between p-3 rounded-2xl bg-white border border-stone-200/90 hover:border-stone-400 text-xs text-stone-700 transition-colors"
             >
               <div className="flex items-center gap-2.5">
@@ -354,8 +355,8 @@ export default function Navbar() {
                   <Phone size={14} />
                 </div>
                 <div>
-                  <span className="block font-bold text-stone-900 leading-tight">Addis Ababa Factory Desk</span>
-                  <span className="text-[10px] text-stone-500">+251 911 741618 (Mon-Sat)</span>
+                  <span className="block font-bold text-stone-900 leading-tight">{BRAND_CONFIG.shortName} Desk</span>
+                  <span className="text-[10px] text-stone-500">{BRAND_CONFIG.contactPhone} ({BRAND_CONFIG.hours})</span>
                 </div>
               </div>
               <span className="text-[10px] uppercase font-bold text-[#8C4B31] bg-[#8C4B31]/10 px-2 py-0.5 rounded-full">Call</span>

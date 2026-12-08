@@ -6,12 +6,17 @@ import { createClient } from "@/utils/supabase/server";
 import { pool } from "@/utils/db";
 import { logAuditEvent } from "@/utils/audit";
 import { isValidUUID, safeRelativeOrHttpUrlSchema } from "@/utils/validation";
+import { validateProductCatalogSpecs, isValidProductType } from "@/utils/productTypes";
+
+const productTypeEnum = z.enum(["paper_bag", "corrugated_box", "safety_box"]);
 
 const createProductSchema = z.object({
   name: z.string().min(2, "Product name must be at least 2 characters").max(200),
   description: z.string().max(4000).optional().default(""),
   price: z.number().positive("Price must be a positive number").max(100000000),
   category: z.string().min(2, "Category is required").max(100).default("Packaging"),
+  product_type: productTypeEnum.optional().default("paper_bag"),
+  specs_json: z.record(z.string(), z.unknown()).optional().default({}),
   stock_quantity: z.number().int().nonnegative().max(10000000).nullable().optional().default(500),
   is_available: z.boolean().optional().default(true),
   is_featured: z.boolean().optional().default(false),
@@ -24,6 +29,8 @@ const updateProductSchema = z.object({
   description: z.string().max(4000).optional(),
   price: z.number().positive().max(100000000).optional(),
   category: z.string().min(2).max(100).optional(),
+  product_type: productTypeEnum.optional(),
+  specs_json: z.record(z.string(), z.unknown()).optional(),
   stock_quantity: z.number().int().nonnegative().max(10000000).nullable().optional(),
   is_available: z.boolean().optional(),
   is_featured: z.boolean().optional(),
@@ -72,6 +79,12 @@ export async function GET(request: NextRequest) {
       params.push(category);
     }
 
+    const productTypeParam = searchParams.get("productType");
+    if (productTypeParam && isValidProductType(productTypeParam)) {
+      conditions.push(`product_type = $${paramIdx++}`);
+      params.push(productTypeParam);
+    }
+
     if (search) {
       conditions.push(`(name ILIKE $${paramIdx} OR description ILIKE $${paramIdx} OR category ILIKE $${paramIdx})`);
       params.push(`%${search}%`);
@@ -90,7 +103,7 @@ export async function GET(request: NextRequest) {
     // Data query
     const dataParams = [...params, pageSize, offset];
     const dataQuery = `
-      SELECT id, name, description, price, images, image_urls, category, stock_quantity, is_available, is_featured, is_client_work, created_at, updated_at
+      SELECT id, name, description, price, images, image_urls, category, product_type, specs_json, stock_quantity, is_available, is_featured, is_client_work, created_at, updated_at
       FROM public.products
       ${whereClause}
       ORDER BY is_featured DESC, created_at DESC
@@ -231,20 +244,26 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: msg }, { status: 400 });
     }
 
-    const { name, description, price, category, stock_quantity, is_available, is_featured, images } = parsed.data;
+    const { name, description, price, category, product_type, specs_json, stock_quantity, is_available, is_featured, images } = parsed.data;
+    const specCheck = validateProductCatalogSpecs({ productType: product_type, specs: specs_json });
+    if (!specCheck.ok) {
+      return NextResponse.json({ error: specCheck.error }, { status: 400 });
+    }
 
     const res = await pool.query(
       `
       INSERT INTO public.products (
-        name, description, price, category, stock_quantity, is_available, is_featured, images, image_urls, is_deleted, created_at, updated_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, false, NOW(), NOW())
-      RETURNING id, name, description, price, images, image_urls, category, stock_quantity, is_available, is_featured, created_at, updated_at;
+        name, description, price, category, product_type, specs_json, stock_quantity, is_available, is_featured, images, image_urls, is_deleted, created_at, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, false, NOW(), NOW())
+      RETURNING id, name, description, price, images, image_urls, category, product_type, specs_json, stock_quantity, is_available, is_featured, created_at, updated_at;
     `,
       [
         name.trim(),
         description.trim(),
         price,
         category.trim(),
+        specCheck.productType,
+        JSON.stringify(specCheck.normalizedSpecs),
         stock_quantity,
         is_available,
         is_featured,
@@ -295,7 +314,16 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: msg }, { status: 400 });
     }
 
-    const { id, images, ...fields } = parsed.data;
+    const { id, images, specs_json, ...fields } = parsed.data;
+    if (fields.product_type !== undefined || specs_json !== undefined) {
+      const specCheck = validateProductCatalogSpecs({
+        productType: fields.product_type,
+        specs: specs_json,
+      });
+      if (!specCheck.ok) {
+        return NextResponse.json({ error: specCheck.error }, { status: 400 });
+      }
+    }
 
     const setClauses: string[] = ["updated_at = NOW()"];
     const values: any[] = [id];
@@ -306,6 +334,10 @@ export async function PATCH(request: NextRequest) {
         setClauses.push(`${k} = $${paramIdx++}`);
         values.push(v);
       }
+    }
+    if (specs_json !== undefined) {
+      setClauses.push(`specs_json = $${paramIdx++}`);
+      values.push(JSON.stringify(specs_json));
     }
 
     if (images !== undefined) {

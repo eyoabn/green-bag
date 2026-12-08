@@ -3,6 +3,16 @@
 import { useState, useEffect, Suspense, useMemo } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useLanguage } from "@/context/LanguageContext";
+import {
+  PRODUCT_TYPES,
+  PRODUCT_TYPE_LABELS,
+  CORRUGATED_FLUTE_GRADES,
+  CORRUGATED_CLOSURE_TYPES,
+  SAFETY_BOX_CAPACITIES,
+  SAFETY_BOX_QUANTITIES,
+  type ProductType,
+} from "@/utils/productTypes";
 import { 
   Upload, 
   CheckCircle2, 
@@ -444,6 +454,8 @@ function PrintVisualCard({
 }
 
 function DesignSubmissionForm() {
+  const { language } = useLanguage();
+  const isAm = language === "am";
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -452,6 +464,7 @@ function DesignSubmissionForm() {
   const gsmParam = searchParams.get("gsm");
   const dimensionsParam = searchParams.get("dimensions");
   const handleParam = searchParams.get("handle");
+  const resubmitId = searchParams.get("resubmit");
 
   // Form State
   const [title, setTitle] = useState(presetParam ? `Custom Run — ${presetParam}` : "");
@@ -518,6 +531,23 @@ function DesignSubmissionForm() {
   const [sideText, setSideText] = useState("");
   const [inkColor, setInkColor] = useState("Default Contrast");
   const [logoPlacement, setLogoPlacement] = useState<"center" | "upper" | "lower">("center");
+
+  // Product Type & Type-Specific State (Phase 6)
+  const [productType, setProductType] = useState<ProductType>("paper_bag");
+  const [boxLengthMm, setBoxLengthMm] = useState(320);
+  const [boxWidthMm, setBoxWidthMm] = useState(240);
+  const [boxHeightMm, setBoxHeightMm] = useState(120);
+  const [fluteGrade, setFluteGrade] = useState<string>("B");
+  const [closureType, setClosureType] = useState<string>("Self-locking");
+  const [safetyCapacity, setSafetyCapacity] = useState<string>("5L");
+  const [safetyQuantity, setSafetyQuantity] = useState<number>(500);
+
+  // Existing paths & denial reason when editing/resubmitting a declined design
+  const [existingDielinePath, setExistingDielinePath] = useState<string | null>(null);
+  const [existingLogoPath, setExistingLogoPath] = useState<string | null>(null);
+  const [existingRefPath, setExistingRefPath] = useState<string | null>(null);
+  const [resubmitDeclineReason, setResubmitDeclineReason] = useState<string | null>(null);
+  const [resubmitLoading, setResubmitLoading] = useState(false);
   const [notes, setNotes] = useState("");
 
   // Customer Contact & Delivery Address Details
@@ -576,8 +606,88 @@ function DesignSubmissionForm() {
     }
   }, [dimensionsParam, activePresets]);
 
-  // Save draft whenever key fields change
+  // Pre-fill existing design when ?resubmit=<id> is provided
   useEffect(() => {
+    if (!resubmitId) return;
+    let active = true;
+    setResubmitLoading(true);
+    fetch(`/api/designs/${resubmitId}`, { cache: "no-store" })
+      .then((res) => res.json().then((d) => ({ ok: res.ok, d })))
+      .then(({ ok, d }) => {
+        if (!active || !ok || !d?.design) return;
+        const des = d.design;
+        const sp =
+          des.specs_json && typeof des.specs_json === "string"
+            ? JSON.parse(des.specs_json)
+            : des.specs_json || {};
+
+        if (des.title) setTitle(des.title);
+        if (des.product_type && PRODUCT_TYPES.includes(des.product_type)) {
+          setProductType(des.product_type);
+        } else if (sp.product_type && PRODUCT_TYPES.includes(sp.product_type)) {
+          setProductType(sp.product_type);
+        }
+        if (sp.flute_grade) setFluteGrade(sp.flute_grade);
+        if (sp.closure_type) setClosureType(sp.closure_type);
+        if (sp.length_mm) setBoxLengthMm(Number(sp.length_mm) || 320);
+        if (sp.width_mm) setBoxWidthMm(Number(sp.width_mm) || 240);
+        if (sp.height_mm) setBoxHeightMm(Number(sp.height_mm) || 120);
+        if (sp.capacity) setSafetyCapacity(sp.capacity);
+        if (sp.fixed_quantity) setSafetyQuantity(Number(sp.fixed_quantity) || 500);
+        if (des.description) setNotes(des.description);
+        if (des.gsm) setGsm(Number(des.gsm) || 220);
+        if (des.handle_type) setHandleType(des.handle_type);
+        if (des.print_finish) setPrintFinish(des.print_finish);
+        if (des.urgency) setUrgency(des.urgency);
+        if (des.quantity) {
+          const matchedTier = activeQuantities.find((q) => q.value === des.quantity);
+          if (matchedTier) {
+            setQuantity(des.quantity);
+            setIsCustomQuantity(false);
+          } else {
+            const num = parseInt(String(des.quantity).replace(/[^\d]/g, ""), 10);
+            if (num >= 250) {
+              setIsCustomQuantity(true);
+              setCustomQuantityNum(num);
+            }
+          }
+        }
+        if (sp.customerName) setCustomerName(sp.customerName);
+        if (sp.contactPhone) setContactPhone(sp.contactPhone);
+        if (sp.deliveryAddress) setDeliveryAddress(sp.deliveryAddress);
+        if (sp.companyBrand) setCompanyBrand(sp.companyBrand);
+        if (sp.paperColor) setPaperColor(sp.paperColor);
+        if (typeof sp.hasBottomCard === "boolean") setHasBottomCard(sp.hasBottomCard);
+        if (typeof sp.hasFoodLining === "boolean") setHasFoodLining(sp.hasFoodLining);
+        if (sp.studioMode === "ready_upload" || sp.studioMode === "visual_builder") {
+          setStudioMode(sp.studioMode);
+        }
+        if (sp.design_parts) {
+          if (sp.design_parts.frontSubtext) setFrontSubtext(sp.design_parts.frontSubtext);
+          if (sp.design_parts.sideText) setSideText(sp.design_parts.sideText);
+          if (sp.design_parts.inkColor) setInkColor(sp.design_parts.inkColor);
+          if (sp.design_parts.logoPlacement) setLogoPlacement(sp.design_parts.logoPlacement);
+        }
+        if (sp.dieline_file_path) setExistingDielinePath(sp.dieline_file_path);
+        else if (des.file_path && des.file_path !== "spec-draft-pending-artwork") {
+          setExistingDielinePath(des.file_path);
+        }
+        if (sp.logo_file_path) setExistingLogoPath(sp.logo_file_path);
+        if (sp.reference_image_path) setExistingRefPath(sp.reference_image_path);
+        if (des.admin_reply) setResubmitDeclineReason(des.admin_reply);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setResubmitLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [resubmitId, activeQuantities]);
+
+  // Save draft whenever key fields change (skip overwriting draft during resubmit load)
+  useEffect(() => {
+    if (resubmitId) return;
     try {
       localStorage.setItem("greenwork_design_draft", JSON.stringify({
         title,
@@ -593,7 +703,7 @@ function DesignSubmissionForm() {
         paperColor,
       }));
     } catch {}
-  }, [title, customerName, contactPhone, deliveryAddress, companyBrand, quantity, gsm, handleType, printFinish, notes, paperColor]);
+  }, [resubmitId, title, customerName, contactPhone, deliveryAddress, companyBrand, quantity, gsm, handleType, printFinish, notes, paperColor]);
 
   // Dimensions formatted
   const activeDimensions = useMemo(() => {
@@ -753,8 +863,21 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
       return;
     }
 
-    if (studioMode === "ready_upload" && !file && !logoFile && !refFile) {
-      setErrorMsg("Please upload your artwork / picture file or switch to 'Design Bag Online' above.");
+    if (
+      productType !== "safety_box" &&
+      studioMode === "ready_upload" &&
+      !file &&
+      !logoFile &&
+      !refFile &&
+      !existingDielinePath &&
+      !existingLogoPath &&
+      !existingRefPath
+    ) {
+      setErrorMsg(
+        isAm
+          ? "እባክዎ የዲዛይን ፋይልዎን ይጫኑ ወይም ከላይ ወደ 'በመስመር ላይ ዲዛይን ያድርጉ' ይቀይሩ።"
+          : "Please upload your artwork / picture file or switch to 'Design Bag Online' above."
+      );
       return;
     }
 
@@ -762,44 +885,83 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
     setErrorMsg(null);
 
     try {
-      const [dielineUpload, logoUpload, refUpload] = await Promise.all([
-        file ? uploadFileSafely(file, "designs") : Promise.resolve(null),
-        logoFile ? uploadFileSafely(logoFile, "designs") : Promise.resolve(null),
-        refFile ? uploadFileSafely(refFile, "designs") : Promise.resolve(null),
-      ]);
+      const isSafety = productType === "safety_box";
+      const [dielineUpload, logoUpload, refUpload] = isSafety
+        ? [null, null, null]
+        : await Promise.all([
+            file ? uploadFileSafely(file, "designs") : Promise.resolve(null),
+            logoFile ? uploadFileSafely(logoFile, "designs") : Promise.resolve(null),
+            refFile ? uploadFileSafely(refFile, "designs") : Promise.resolve(null),
+          ]);
 
-      const uploadedDielinePath = dielineUpload?.filePath || null;
-      const uploadedLogoPath = logoUpload?.filePath || null;
-      const uploadedRefPath = refUpload?.filePath || null;
+      const uploadedDielinePath = isSafety ? null : dielineUpload?.filePath || existingDielinePath || null;
+      const uploadedLogoPath = isSafety ? null : logoUpload?.filePath || existingLogoPath || null;
+      const uploadedRefPath = isSafety ? null : refUpload?.filePath || existingRefPath || null;
 
-      const uploadedFilePath =
-        uploadedDielinePath || uploadedRefPath || uploadedLogoPath || "spec-draft-pending-artwork";
+      const uploadedFilePath = isSafety
+        ? "spec-draft-pending-artwork"
+        : uploadedDielinePath || uploadedRefPath || uploadedLogoPath || "spec-draft-pending-artwork";
 
       const selectedPaperMeta =
         activeColors.find((c) => c.id === paperColor) || activeColors[0] || studioConfig.paper_colors[0];
 
+      const effectiveQuantityStr =
+        productType === "safety_box"
+          ? `${safetyQuantity} pcs`
+          : isCustomQuantity
+          ? `${effectiveCount.toLocaleString()} pcs (Custom)`
+          : quantity;
+
+      const effectiveDimensionsStr =
+        productType === "safety_box"
+          ? `${safetyCapacity} Sharps Safety Box`
+          : productType === "corrugated_box"
+          ? `${boxLengthMm}mm × ${boxWidthMm}mm × ${boxHeightMm}mm (${fluteGrade} Flute)`
+          : activeDimensions;
+
       // Complete structured design specification payload including every visual part
       const payload = {
+        product_type: productType,
         title: title.trim(),
         filePath: uploadedFilePath,
-        quantity: isCustomQuantity ? `${effectiveCount.toLocaleString()} pcs (Custom)` : quantity,
-        dimensions: activeDimensions,
+        quantity: effectiveQuantityStr,
+        dimensions: effectiveDimensionsStr,
         gsm,
         handleType,
         printFinish,
         urgency,
         description: notes.trim() || `Custom manufacturing configuration for ${title}.`,
         specsJson: {
+          product_type: productType,
           customerName: customerName.trim(),
           contactPhone: contactPhone.trim(),
           deliveryAddress: deliveryAddress.trim(),
           companyBrand: companyBrand.trim() || title.trim(),
+          ...(productType === "corrugated_box"
+            ? {
+                flute_grade: fluteGrade,
+                closure_type: closureType,
+                length_mm: boxLengthMm,
+                width_mm: boxWidthMm,
+                height_mm: boxHeightMm,
+              }
+            : {}),
+          ...(productType === "safety_box"
+            ? {
+                capacity: safetyCapacity,
+                fixed_quantity: safetyQuantity,
+              }
+            : {}),
           paperColor,
           paperColorHex: selectedPaperMeta?.bgHex,
           paperBorderHex: selectedPaperMeta?.borderHex,
           hasBottomCard,
           hasFoodLining,
-          artworkMode: studioMode === "ready_upload" || Boolean(uploadedDielinePath || uploadedRefPath || uploadedLogoPath) ? "upload" : "need-draft",
+          artworkMode: isSafety
+            ? "need-draft"
+            : studioMode === "ready_upload" || Boolean(uploadedDielinePath || uploadedRefPath || uploadedLogoPath)
+            ? "upload"
+            : "need-draft",
           studioMode,
           logo_file_path: uploadedLogoPath,
           reference_image_path: uploadedRefPath,
@@ -825,10 +987,10 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
         },
       };
 
-      const res = await fetch("/api/designs", {
-        method: "POST",
+      const res = await fetch(resubmitId ? `/api/designs/${resubmitId}` : "/api/designs", {
+        method: resubmitId ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(resubmitId ? { action: "resubmit", ...payload } : payload),
       });
 
       const data = await res.json();
@@ -857,14 +1019,24 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
           <div className="w-20 h-20 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto mb-5 shadow-inner">
             <CheckCircle2 size={40} />
           </div>
-          <span className="text-xs font-bold uppercase tracking-wider text-[#1E3B2E] bg-[#1E3B2E]/10 px-3 py-1 rounded-full">
-            Engineering Ticket Created
+          <span className="text-xs font-bold uppercase tracking-wider text-amber-900 bg-amber-100 border border-amber-200 px-3 py-1 rounded-full">
+            {isAm ? "በግምገማ ላይ" : "Under review"}
           </span>
           <h1 className="font-serif text-3xl font-bold text-stone-900 mt-3 mb-2">
-            Specifications Received
+            {isAm ? "ዝርዝሮችዎ ደርሰዋል" : "Specifications Received"}
           </h1>
           <p className="text-sm text-stone-600 mb-6 leading-relaxed">
-            Our master packaging engineers have received your custom configuration for <strong className="text-stone-900">{title}</strong>. We are generating your official manufacturing dieline proof and binding formal quotation.
+            {isAm ? (
+              <>
+                የማሸጊያ መሐንዲሶቻችን ለ<strong className="text-stone-900">{title}</strong> ያቀረቡትን ዲዛይን ተቀብለዋል። አሁን <strong>በግምገማ ላይ</strong> ነው።
+              </>
+            ) : (
+              <>
+                Our master packaging engineers have received your custom configuration for{" "}
+                <strong className="text-stone-900">{title}</strong>. Your request is now{" "}
+                <strong>Under review</strong> while we prepare your formal quotation.
+              </>
+            )}
           </p>
 
           <div className="p-4 bg-[#FAF7F2] rounded-2xl border border-stone-200 text-left mb-6 text-xs space-y-2">
@@ -937,19 +1109,48 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
           )}
         </div>
 
-        {/* Page Header (Controlled by Admin Settings) */}
-        <div className="mb-8">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#1E3B2E]/10 text-[#1E3B2E] text-xs font-bold uppercase tracking-wider mb-2">
-            <PenTool size={13} />
-            <span>{studioConfig.headings?.badge || "Industrial Packaging Customizer & Dieline Studio"}</span>
+        {/* Page Header (Editorial UI/UX Direction) */}
+        <div className="mb-8 border-b border-[#d9d2c7] pb-6 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+          <div>
+            <div className="inline-flex items-center gap-2.5 text-[#8C4B31] text-[11px] font-bold uppercase tracking-[0.18em] mb-2">
+              <span className="w-6 h-px bg-[#8C4B31] inline-block" />
+              <span>{isAm ? "ብጁ የማሸጊያ ስቱዲዮ" : studioConfig.headings?.badge || "Custom Design Studio"}</span>
+            </div>
+            <h1 className="font-serif text-3xl sm:text-5xl font-bold text-[#1E3B2E] tracking-tight leading-[1.02]">
+              {isAm ? (
+                "ብጁ የወረቀት ማሸጊያዎን ይንደፉ"
+              ) : (
+                <>
+                  Build packaging <em className="italic font-semibold text-[#8C4B31]">around your product.</em>
+                </>
+              )}
+            </h1>
           </div>
-          <h1 className="font-serif text-3xl sm:text-4xl font-bold text-stone-900">
-            {studioConfig.headings?.title || "Engineer Your Custom Eco-Kraft Packaging"}
-          </h1>
-          <p className="text-stone-600 text-sm mt-1 max-w-2xl leading-relaxed">
-            {studioConfig.headings?.subtitle || "Direct-to-factory specification dielines, ISO-certified tensile strengths, and real-time wholesale pricing for Ethiopian enterprises."}
+          <p className="text-[#746f67] text-xs sm:text-sm max-w-md leading-relaxed lg:border-l lg:border-[#d9d2c7] lg:pl-6">
+            {isAm
+              ? "መጠን፣ ወረቀት እና ሎጎዎን ያስገቡ፤ መሐንዲሶቻችን በአንድ የስራ ቀን ውስጥ ዋጋ እና የማምረቻ ጊዜ ይልኩልዎታል።"
+              : studioConfig.headings?.subtitle || "Configure your structure, upload artwork and get an engineering-reviewed quote within one business day."}
           </p>
         </div>
+
+        {resubmitId && (
+          <div className="mb-6 p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-xs space-y-1">
+            <p className="font-bold">
+              {resubmitLoading
+                ? isAm
+                  ? "የቀድሞ ዲዛይንዎን በመጫን ላይ..."
+                  : "Loading your previous design specifications..."
+                : isAm
+                ? "የተመለሰውን ዲዛይን ያስተካክሉ እና እንደገና ይላኩ (ያለ ድጋሚ መጻፍ)"
+                : "Editing & Resubmitting Declined Design (previous specs & artwork preserved)"}
+            </p>
+            {resubmitDeclineReason && (
+              <p className="text-amber-900">
+                <strong>{isAm ? "የውድቅ ምክንያት:" : "Denial Reason:"}</strong> {resubmitDeclineReason}
+              </p>
+            )}
+          </div>
+        )}
 
         {errorMsg && (
           <div className="mb-6 p-4 rounded-2xl bg-red-50 border border-red-200 text-red-800 text-xs flex items-center gap-2">
@@ -1097,6 +1298,144 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
           
           {/* Left Column: Interactive Options Picker (7 Cols) */}
           <div className="lg:col-span-7 space-y-8">
+            {/* 0. Product Type Selector (Paper Bags, Corrugated Boxes, Safety Boxes) */}
+            <div className="bg-white rounded-3xl p-6 sm:p-7 border border-[#d9d2c7] shadow-sm space-y-4">
+              <label className="block text-xs font-bold uppercase tracking-wider text-[#1E3B2E]">
+                {isAm ? "0. የምርት አይነት ይምረጡ *" : "0. Select Product Type *"}
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {PRODUCT_TYPES.map((pt) => (
+                  <button
+                    key={pt}
+                    type="button"
+                    onClick={() => setProductType(pt)}
+                    className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
+                      productType === pt
+                        ? "bg-[#1E3B2E] text-white border-[#1E3B2E] shadow-sm"
+                        : "bg-[#FAF7F2] text-stone-800 border-[#d9d2c7] hover:border-[#8C4B31]"
+                    }`}
+                  >
+                    <span className="font-bold text-xs block">
+                      {isAm ? PRODUCT_TYPE_LABELS[pt].am : PRODUCT_TYPE_LABELS[pt].en}
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              {productType === "corrugated_box" && (
+                <div className="p-4 rounded-2xl bg-[#FAF7F2] border border-[#d9d2c7] space-y-3 text-xs">
+                  <div className="font-bold text-[#1E3B2E]">
+                    {isAm ? "የካርቶን ሳጥን ዝርዝሮች" : "Corrugated Box Specifications"}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <label className="block">
+                      <span className="text-[10px] font-bold uppercase text-stone-600">Length (mm)</span>
+                      <input
+                        type="number"
+                        min={30}
+                        max={3000}
+                        value={boxLengthMm}
+                        onChange={(e) => setBoxLengthMm(Number(e.target.value) || 320)}
+                        className="mt-1 w-full p-2.5 rounded-xl border border-stone-300 bg-white"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-[10px] font-bold uppercase text-stone-600">Width (mm)</span>
+                      <input
+                        type="number"
+                        min={30}
+                        max={3000}
+                        value={boxWidthMm}
+                        onChange={(e) => setBoxWidthMm(Number(e.target.value) || 240)}
+                        className="mt-1 w-full p-2.5 rounded-xl border border-stone-300 bg-white"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-[10px] font-bold uppercase text-stone-600">Height (mm)</span>
+                      <input
+                        type="number"
+                        min={30}
+                        max={3000}
+                        value={boxHeightMm}
+                        onChange={(e) => setBoxHeightMm(Number(e.target.value) || 120)}
+                        className="mt-1 w-full p-2.5 rounded-xl border border-stone-300 bg-white"
+                      />
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label className="block">
+                      <span className="text-[10px] font-bold uppercase text-stone-600">Flute Grade</span>
+                      <select
+                        value={fluteGrade}
+                        onChange={(e) => setFluteGrade(e.target.value)}
+                        className="mt-1 w-full p-2.5 rounded-xl border border-stone-300 bg-white font-semibold"
+                      >
+                        {CORRUGATED_FLUTE_GRADES.map((g) => (
+                          <option key={g} value={g}>{g} Flute</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block">
+                      <span className="text-[10px] font-bold uppercase text-stone-600">Closure Type</span>
+                      <select
+                        value={closureType}
+                        onChange={(e) => setClosureType(e.target.value)}
+                        className="mt-1 w-full p-2.5 rounded-xl border border-stone-300 bg-white font-semibold"
+                      >
+                        {CORRUGATED_CLOSURE_TYPES.map((c) => (
+                          <option key={c} value={c}>{c}</option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                </div>
+              )}
+
+              {productType === "safety_box" && (
+                <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-300 space-y-3 text-xs">
+                  <div className="font-bold text-amber-950">
+                    {isAm
+                      ? "የደህንነት ሳጥን መስፈርቶች (የተወሰነ መጠን እና ብዛት)"
+                      : "Safety Box Specifications (Fixed Capacities & Quantities Only)"}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label className="block">
+                      <span className="text-[10px] font-bold uppercase text-stone-700">
+                        {isAm ? "መጠን (Capacity) *" : "Fixed Capacity *"}
+                      </span>
+                      <select
+                        value={safetyCapacity}
+                        onChange={(e) => setSafetyCapacity(e.target.value)}
+                        className="mt-1 w-full p-2.5 rounded-xl border border-amber-300 bg-white font-semibold"
+                      >
+                        {SAFETY_BOX_CAPACITIES.map((cap) => (
+                          <option key={cap} value={cap}>{cap}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block">
+                      <span className="text-[10px] font-bold uppercase text-stone-700">
+                        {isAm ? "ብዛት (Fixed Quantity) *" : "Fixed Quantity *"}
+                      </span>
+                      <select
+                        value={safetyQuantity}
+                        onChange={(e) => setSafetyQuantity(Number(e.target.value))}
+                        className="mt-1 w-full p-2.5 rounded-xl border border-amber-300 bg-white font-semibold"
+                      >
+                        {SAFETY_BOX_QUANTITIES.map((q) => (
+                          <option key={q} value={q}>{q.toLocaleString()} units</option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <p className="text-[11px] text-amber-900 leading-relaxed">
+                    {isAm
+                      ? "ማሳሰቢያ፡ ለደህንነት ሳጥኖች ነፃ የዲዛይን/አርትወርክ ጭነት የለም፤ መደበኛ የማስጠንቀቂያ ህትመት ብቻ ይደረጋል።"
+                      : "Note: Safety boxes use standard regulatory warning print only (no free artwork upload or unverified certification claims)."}
+                  </p>
+                </div>
+              )}
+            </div>
             
             {/* 1. Project Title */}
             <div className="bg-white rounded-3xl p-6 sm:p-7 border border-stone-200/90 shadow-sm space-y-3">
@@ -2081,28 +2420,38 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
                 </button>
               </div>
 
-              {/* Submit CTA */}
+              {/* Submit CTA (One Clear Main Action) */}
               <div>
                 <button
                   type="submit"
                   disabled={isSubmitting || !title.trim()}
-                  className="btn-primary w-full py-4 text-xs font-bold uppercase tracking-wider disabled:opacity-50 flex items-center justify-center gap-2 shadow-lg hover:shadow-xl transition-all"
+                  className="w-full py-4 px-5 bg-[#8C4B31] hover:bg-[#1E3B2E] text-white text-xs font-bold uppercase tracking-wider rounded-xl disabled:opacity-50 flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer"
                 >
                   {isSubmitting ? (
                     <>
                       <Sparkles size={16} className="animate-spin" />
-                      <span>Submitting Custom Order...</span>
+                      <span>{isAm ? "በመላክ ላይ..." : "Submitting..."}</span>
                     </>
                   ) : (
                     <>
                       <Package size={16} />
-                      <span>Request Dieline & Quotation</span>
+                      <span>
+                        {resubmitId
+                          ? isAm
+                            ? "ዲዛይኑን እንደገና ይላኩ"
+                            : "Resubmit Engineering Quote"
+                          : isAm
+                          ? "የዋጋ ግምት ይጠይቁ"
+                          : "Submit Engineering Quote"}
+                      </span>
                     </>
                   )}
                 </button>
 
-                <p className="text-[11px] text-center text-stone-500 mt-2.5 font-medium">
-                  Free engineering consultation. No upfront commitment required.
+                <p className="text-[11px] text-center text-[#746f67] mt-2.5 font-medium">
+                  {isAm
+                    ? "ነፃ የምህንድስና ግምገማ። ዋጋውን እስኪቀበሉ ክፍያ አይጠየቅም።"
+                    : "Free engineering consultation. No upfront commitment required."}
                 </p>
               </div>
 
@@ -2129,9 +2478,21 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
             if (form) form.requestSubmit();
           }}
           disabled={isSubmitting || !title.trim()}
-          className="btn-primary touch-target text-xs px-5 py-2.5 rounded-xl disabled:opacity-50 flex items-center gap-1.5 cursor-pointer shadow-md shadow-[#1E3B2E]/10"
+          className="bg-[#8C4B31] hover:bg-[#1E3B2E] text-white font-bold touch-target text-xs px-5 py-2.5 rounded-xl disabled:opacity-50 flex items-center gap-1.5 cursor-pointer shadow-md"
         >
-          <span>{isSubmitting ? "Submitting..." : "Request Quote"}</span>
+          <span>
+            {isSubmitting
+              ? isAm
+                ? "በመላክ ላይ..."
+                : "Submitting..."
+              : resubmitId
+              ? isAm
+                ? "እንደገና ይላኩ"
+                : "Resubmit"
+              : isAm
+              ? "ዋጋ ይጠይቁ"
+              : "Submit Quote"}
+          </span>
           <ArrowRight size={14} />
         </button>
       </StickyBottomBar>

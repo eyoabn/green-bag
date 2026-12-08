@@ -5,6 +5,7 @@ import { logAuditEvent } from "@/utils/audit";
 import { notifyAdmins } from "@/utils/notifications";
 import { isValidStoragePathForUser } from "@/utils/validation";
 import { checkRateLimit } from "@/utils/rateLimit";
+import { validateDesignByProductType } from "@/utils/productTypes";
 
 const PROTECTED_SPECS_KEYS = new Set([
   "payment_verified",
@@ -52,7 +53,7 @@ export async function GET(request: NextRequest) {
       .from("designs")
       .select(
         `
-        id, submitted_by, title, file_path, description, quantity, dimensions, gsm, handle_type, print_finish, urgency, specs_json, admin_reply, quoted_price, status, linked_order_id, created_at, updated_at,
+        id, submitted_by, product_type, title, file_path, description, quantity, dimensions, gsm, handle_type, print_finish, urgency, specs_json, admin_reply, quoted_price, status, linked_order_id, created_at, updated_at,
         profiles:submitted_by(id, full_name, email, phone)
       `,
         { count: "exact" }
@@ -103,6 +104,8 @@ export async function POST(request: NextRequest) {
     const user = await requireUser();
     const body = await request.json().catch(() => ({}));
     const { 
+      productType,
+      product_type,
       title, 
       filePath, 
       description,
@@ -147,10 +150,18 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const designTitle = (title && String(title).trim().slice(0, 200)) || "Custom Paper Packaging Design";
+    const designTitle = (title && String(title).trim().slice(0, 200)) || "Custom Packaging Design";
     const parsedGsm = gsm !== undefined ? Number(gsm) : 200;
-    if (!Number.isFinite(parsedGsm) || parsedGsm < 30 || parsedGsm > 1500) {
-      return NextResponse.json({ error: "Invalid GSM paper weight value." }, { status: 400 });
+
+    const typeCheck = validateDesignByProductType({
+      productType: productType ?? product_type,
+      quantity,
+      gsm: parsedGsm,
+      filePath: effectiveFilePath,
+      specs: sanitizedSpecs,
+    });
+    if (!typeCheck.ok) {
+      return NextResponse.json({ error: typeCheck.error }, { status: 400 });
     }
 
     const supabase = await createClient();
@@ -158,20 +169,21 @@ export async function POST(request: NextRequest) {
       .from("designs")
       .insert({
         submitted_by: user.id,
+        product_type: typeCheck.productType,
         title: designTitle,
         file_path: effectiveFilePath,
-        description: description ? String(description).slice(0, 4000) : "Custom kraft packaging specification",
+        description: description ? String(description).slice(0, 4000) : "Custom packaging specification",
         quantity: quantity ? String(quantity).slice(0, 100) : "1,000 pcs",
         dimensions: dimensions ? String(dimensions).slice(0, 200) : "Medium (26cm × 32cm + 10cm)",
         gsm: parsedGsm,
         handle_type: handleType ? String(handleType).slice(0, 100) : "Twisted Kraft Cord",
         print_finish: printFinish ? String(printFinish).slice(0, 100) : "1-Color Screenprint",
         urgency: urgency ? String(urgency).slice(0, 100) : "Standard (7-10 Days)",
-        specs_json: sanitizedSpecs,
+        specs_json: typeCheck.normalizedSpecs,
         status: "new",
       })
       .select(`
-        id, submitted_by, title, file_path, description, quantity, dimensions, gsm, handle_type, print_finish, urgency, specs_json, admin_reply, quoted_price, status, linked_order_id, created_at
+        id, submitted_by, product_type, title, file_path, description, quantity, dimensions, gsm, handle_type, print_finish, urgency, specs_json, admin_reply, quoted_price, status, linked_order_id, created_at
       `)
       .single();
 

@@ -18,12 +18,15 @@ import {
 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { useCart } from "@/context/CartContext";
+import { PRODUCT_TYPE_LABELS, type ProductType } from "@/utils/productTypes";
 
 export interface Product {
   id: string;
   name: string;
   client?: string;
   category: string;
+  product_type?: ProductType;
+  specs_json?: Record<string, any>;
   price: number;
   bundleSize?: number;
   gsm?: number;
@@ -41,7 +44,8 @@ export interface Product {
 }
 
 export default function ProductsPage() {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const isAm = language === "am";
   const { addItem, setIsCartOpen } = useCart();
   const [productsList, setProductsList] = useState<Product[]>([]);
   const [categories, setCategories] = useState<string[]>(["All"]);
@@ -50,6 +54,7 @@ export default function ProductsPage() {
   const [page, setPage] = useState(1);
   const pageSize = 9;
 
+  const [selectedProductType, setSelectedProductType] = useState<"all" | ProductType>("all");
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -69,6 +74,7 @@ export default function ProductsPage() {
       const params = new URLSearchParams();
       params.set("page", String(page));
       params.set("pageSize", String(pageSize));
+      if (selectedProductType !== "all") params.set("productType", selectedProductType);
       if (selectedCategory !== "All") params.set("category", selectedCategory);
       if (debouncedSearch) params.set("search", debouncedSearch);
 
@@ -82,6 +88,8 @@ export default function ProductsPage() {
             name: p.name,
             client: p.client || undefined,
             category: p.category || "Packaging",
+            product_type: p.product_type || "paper_bag",
+            specs_json: p.specs_json || {},
             price: Number(p.price),
             bundleSize: p.bundle_size || 100,
             gsm: p.gsm || 200,
@@ -115,7 +123,7 @@ export default function ProductsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, selectedCategory, debouncedSearch]);
+  }, [page, pageSize, selectedProductType, selectedCategory, debouncedSearch]);
 
   useEffect(() => {
     fetchProducts();
@@ -198,6 +206,34 @@ export default function ProductsPage() {
 
       {/* Filter and Search Bar */}
       <section className="max-w-7xl mx-auto px-4 sm:px-8 py-4 sm:py-8 w-full min-w-0">
+        {/* Product Type Tabs (Paper Bags, Corrugated Boxes, Safety Boxes) */}
+        <div className="flex items-center gap-2 overflow-x-auto pb-3 mb-3 border-b border-stone-200 hide-scrollbar">
+          {(
+            [
+              { id: "all", en: "All Packaging", am: "ሁሉም ምርቶች" },
+              { id: "paper_bag", ...PRODUCT_TYPE_LABELS.paper_bag },
+              { id: "corrugated_box", ...PRODUCT_TYPE_LABELS.corrugated_box },
+              { id: "safety_box", ...PRODUCT_TYPE_LABELS.safety_box },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => {
+                setSelectedProductType(tab.id);
+                setPage(1);
+              }}
+              className={`text-xs font-bold px-4 py-2 rounded-xl whitespace-nowrap transition-all cursor-pointer ${
+                selectedProductType === tab.id
+                  ? "bg-[#8C4B31] text-white shadow-xs"
+                  : "bg-white text-stone-700 hover:bg-stone-100 border border-[#d9d2c7]"
+              }`}
+            >
+              {isAm ? tab.am : tab.en}
+            </button>
+          ))}
+        </div>
+
         <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 pb-4 sm:pb-6 border-b border-stone-200">
           
           {/* Category Filter Pills */}

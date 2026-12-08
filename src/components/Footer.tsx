@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
+import { BRAND_CONFIG } from "@/config/brand";
 import { 
   Leaf, 
   MapPin, 
@@ -47,10 +48,10 @@ interface SiteSettings {
 export default function Footer() {
   const pathname = usePathname();
   const [settings, setSettings] = useState<SiteSettings>({
-    company_name: "Ethiopia Arenguade Paper Product PLC",
-    contact_phone: "+251 911 223 344",
-    contact_email: "info@arenguadepaper.com",
-    address: "Bole Sub-City, Woreda 03, Addis Ababa, Ethiopia",
+    company_name: BRAND_CONFIG.companyName,
+    contact_phone: BRAND_CONFIG.contactPhone,
+    contact_email: BRAND_CONFIG.contactEmail,
+    address: BRAND_CONFIG.address,
   });
 
   const isInternalPortal =
@@ -99,10 +100,10 @@ export default function Footer() {
               </div>
               <div className="flex flex-col">
                 <span className="font-serif text-2xl font-bold tracking-tight text-white leading-tight">
-                  Arenguade
+                  {BRAND_CONFIG.shortName}
                 </span>
                 <span className="text-[10px] font-semibold tracking-wider text-[#E0B382] uppercase mt-0.5">
-                  Artisanal Kraft Packaging & Craft Academy
+                  {BRAND_CONFIG.subtitle}
                 </span>
               </div>
             </div>

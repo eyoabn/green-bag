@@ -1,0 +1,10 @@
+{
+  "description": "Explore and customize sustainable packaging, request quotes, and track orders from Addis Ababa’s manufacturer of boxes, medical safety containers, and paper bags.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}

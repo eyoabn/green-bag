@@ -21,6 +21,14 @@ import {
 } from "lucide-react";
 import { uploadFileSafely } from "@/utils/fileUpload";
 
+import {
+  PRODUCT_TYPE_LABELS,
+  CORRUGATED_FLUTE_GRADES,
+  CORRUGATED_CLOSURE_TYPES,
+  SAFETY_BOX_CAPACITIES,
+  type ProductType,
+} from "@/utils/productTypes";
+
 interface Product {
   id: string;
   name: string;
@@ -29,6 +37,8 @@ interface Product {
   images: string[];
   image_urls?: string[];
   category: string;
+  product_type?: ProductType;
+  specs_json?: Record<string, any>;
   stock_quantity: number | null;
   is_available: boolean;
   is_featured: boolean;
@@ -50,6 +60,12 @@ export default function AdminProductsPage() {
   // Form Fields
   const [formName, setFormName] = useState("");
   const [formCategory, setFormCategory] = useState("Packaging");
+  const [formProductType, setFormProductType] = useState<ProductType>("paper_bag");
+  const [formFluteGrade, setFormFluteGrade] = useState<string>("B");
+  const [formClosureType, setFormClosureType] = useState<string>("Self-locking");
+  const [formSafetyCapacity, setFormSafetyCapacity] = useState<string>("5L");
+  const [formCertClaim, setFormCertClaim] = useState<string>("");
+  const [formCertDocs, setFormCertDocs] = useState<string>("");
   const [formPrice, setFormPrice] = useState(180);
   const [formStock, setFormStock] = useState(500);
   const [formDescription, setFormDescription] = useState("");
@@ -91,6 +107,12 @@ export default function AdminProductsPage() {
     setEditingProduct(null);
     setFormName("");
     setFormCategory("Packaging");
+    setFormProductType("paper_bag");
+    setFormFluteGrade("B");
+    setFormClosureType("Self-locking");
+    setFormSafetyCapacity("5L");
+    setFormCertClaim("");
+    setFormCertDocs("");
     setFormPrice(180);
     setFormStock(500);
     setFormDescription("");
@@ -107,6 +129,14 @@ export default function AdminProductsPage() {
     setEditingProduct(product);
     setFormName(product.name);
     setFormCategory(product.category || "Packaging");
+    const pt: ProductType = product.product_type || "paper_bag";
+    const sp = product.specs_json || {};
+    setFormProductType(pt);
+    setFormFluteGrade(sp.flute_grade || "B");
+    setFormClosureType(sp.closure_type || "Self-locking");
+    setFormSafetyCapacity(sp.capacity || "5L");
+    setFormCertClaim(sp.certification_claim || "");
+    setFormCertDocs(Array.isArray(sp.certification_docs) ? sp.certification_docs.join(", ") : "");
     setFormPrice(product.price);
     setFormStock(product.stock_quantity ?? 500);
     setFormDescription(product.description || "");
@@ -245,6 +275,28 @@ export default function AdminProductsPage() {
       return;
     }
 
+    const certDocsArr = formCertDocs
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    if (formProductType === "safety_box" && formCertClaim.trim() && certDocsArr.length === 0) {
+      setFormError("Certification claims for safety boxes require at least one supporting document URL/path.");
+      setIsSubmitting(false);
+      return;
+    }
+
+    const typeSpecs: Record<string, any> =
+      formProductType === "corrugated_box"
+        ? { flute_grade: formFluteGrade, closure_type: formClosureType }
+        : formProductType === "safety_box"
+        ? {
+            capacity: formSafetyCapacity,
+            ...(formCertClaim.trim() ? { certification_claim: formCertClaim.trim() } : {}),
+            ...(certDocsArr.length > 0 ? { certification_docs: certDocsArr } : {}),
+          }
+        : {};
+
     try {
       if (editingProduct) {
         // UPDATE (PATCH)
@@ -255,6 +307,8 @@ export default function AdminProductsPage() {
             id: editingProduct.id,
             name: formName.trim(),
             category: formCategory.trim(),
+            product_type: formProductType,
+            specs_json: typeSpecs,
             price: Number(formPrice),
             stock_quantity: Number(formStock),
             description: formDescription.trim(),
@@ -281,6 +335,8 @@ export default function AdminProductsPage() {
           body: JSON.stringify({
             name: formName.trim(),
             category: formCategory.trim(),
+            product_type: formProductType,
+            specs_json: typeSpecs,
             price: Number(formPrice),
             stock_quantity: Number(formStock),
             description: formDescription.trim(),
@@ -589,6 +645,99 @@ export default function AdminProductsPage() {
                   className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 focus:ring-2 focus:ring-[#1E3B2E]/20 focus:border-[#1E3B2E] outline-none"
                 />
               </div>
+
+              <div>
+                <label className="block font-bold text-stone-700 uppercase tracking-wider mb-1">
+                  Product Type *
+                </label>
+                <select
+                  value={formProductType}
+                  onChange={(e) => setFormProductType(e.target.value as ProductType)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 font-semibold focus:ring-2 focus:ring-[#1E3B2E]/20 focus:border-[#1E3B2E] outline-none cursor-pointer"
+                >
+                  <option value="paper_bag">{PRODUCT_TYPE_LABELS.paper_bag.en}</option>
+                  <option value="corrugated_box">{PRODUCT_TYPE_LABELS.corrugated_box.en}</option>
+                  <option value="safety_box">{PRODUCT_TYPE_LABELS.safety_box.en}</option>
+                </select>
+              </div>
+
+              {formProductType === "corrugated_box" && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-[#FAF7F2] border border-stone-200">
+                  <div>
+                    <label className="block font-bold text-stone-700 uppercase tracking-wider mb-1">
+                      Flute Grade
+                    </label>
+                    <select
+                      value={formFluteGrade}
+                      onChange={(e) => setFormFluteGrade(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white font-semibold"
+                    >
+                      {CORRUGATED_FLUTE_GRADES.map((g) => (
+                        <option key={g} value={g}>{g} Flute</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-bold text-stone-700 uppercase tracking-wider mb-1">
+                      Closure Type
+                    </label>
+                    <select
+                      value={formClosureType}
+                      onChange={(e) => setFormClosureType(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white font-semibold"
+                    >
+                      {CORRUGATED_CLOSURE_TYPES.map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              {formProductType === "safety_box" && (
+                <div className="space-y-3 p-3 rounded-xl bg-amber-50/60 border border-amber-200">
+                  <div>
+                    <label className="block font-bold text-stone-700 uppercase tracking-wider mb-1">
+                      Fixed Capacity *
+                    </label>
+                    <select
+                      value={formSafetyCapacity}
+                      onChange={(e) => setFormSafetyCapacity(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white font-semibold"
+                    >
+                      {SAFETY_BOX_CAPACITIES.map((cap) => (
+                        <option key={cap} value={cap}>{cap}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-bold text-stone-700 uppercase tracking-wider mb-1">
+                        Certification Claim (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Leave blank unless docs supplied"
+                        value={formCertClaim}
+                        onChange={(e) => setFormCertClaim(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-stone-700 uppercase tracking-wider mb-1">
+                        Certification Docs (Comma-separated URLs)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="https://... or doc path"
+                        value={formCertDocs}
+                        onChange={(e) => setFormCertDocs(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>

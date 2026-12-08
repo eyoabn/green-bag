@@ -7,6 +7,7 @@ import dynamic from "next/dynamic";
 import { useCurrency } from "@/components/CurrencyContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { sanitizeHref } from "@/utils/validation";
+import { BRAND_CONFIG } from "@/config/brand";
 import { 
   ShoppingBag, 
   BookOpen, 
@@ -61,9 +62,9 @@ export default function HomeClient({
   const [cmsContent, setCmsContent] = useState<any>(initialSettings?.homepage_content || {});
   
   const [companySettings, setCompanySettings] = useState({
-    company_name: initialSettings?.company_name || "Ethiopia Arenguade Paper Product PLC",
-    contact_email: initialSettings?.contact_email || "orders@arenguade.et",
-    contact_phone: initialSettings?.contact_phone || "+251 911 223 344",
+    company_name: initialSettings?.company_name || BRAND_CONFIG.companyName,
+    contact_email: initialSettings?.contact_email || BRAND_CONFIG.contactEmail,
+    contact_phone: initialSettings?.contact_phone || BRAND_CONFIG.contactPhone,
   });
 
   useEffect(() => {
@@ -81,8 +82,8 @@ export default function HomeClient({
     if (initialSettings?.company_name) {
       setCompanySettings({
         company_name: initialSettings.company_name,
-        contact_email: initialSettings.contact_email || "orders@arenguade.et",
-        contact_phone: initialSettings.contact_phone || "+251 911 223 344",
+        contact_email: initialSettings.contact_email || BRAND_CONFIG.contactEmail,
+        contact_phone: initialSettings.contact_phone || BRAND_CONFIG.contactPhone,
       });
     }
   }, [initialSettings]);
@@ -99,8 +100,8 @@ export default function HomeClient({
           if (data?.settings?.company_name) {
             setCompanySettings({
               company_name: data.settings.company_name,
-              contact_email: data.settings.contact_email || "orders@arenguade.et",
-              contact_phone: data.settings.contact_phone || "+251 911 223 344",
+              contact_email: data.settings.contact_email || BRAND_CONFIG.contactEmail,
+              contact_phone: data.settings.contact_phone || BRAND_CONFIG.contactPhone,
             });
           }
         })
@@ -215,25 +216,28 @@ export default function HomeClient({
         </div>
 
         <div className="px-5 pt-7 pb-4">
-          <div className="eyebrow">{mobileEyebrow}</div>
-          <h1 className="font-serif text-[38px] font-semibold leading-[1.02] tracking-tight text-stone-900 mt-2 mb-3 whitespace-pre-line">
+          <div className="inline-flex items-center gap-2 text-[#8C4B31] text-[10px] font-bold uppercase tracking-[0.18em]">
+            <span className="w-5 h-px bg-[#8C4B31] inline-block" />
+            <span>{mobileEyebrow}</span>
+          </div>
+          <h1 className="font-serif text-[38px] font-semibold leading-[1.02] tracking-tight text-[#1E3B2E] mt-2 mb-3 whitespace-pre-line">
             {mobileHeadline}
           </h1>
-          <p className="text-stone-600 text-xs sm:text-sm leading-relaxed mb-6">
+          <p className="text-[#746f67] text-xs sm:text-sm leading-relaxed mb-6">
             {mobileSubline}
           </p>
 
           <div className="grid grid-cols-2 gap-2.5">
             <Link 
               href={heroCta1Link} 
-              className="btn-primary text-xs py-3 rounded-xl touch-target text-center shadow-md shadow-[#1E3B2E]/10"
+              className="bg-[#8C4B31] hover:bg-[#1E3B2E] text-white font-bold text-xs py-3 px-3 rounded-xl touch-target text-center flex items-center justify-center gap-1.5 shadow-md"
             >
               <span>{heroCta1Text}</span>
               <ArrowRight size={15} />
             </Link>
             <Link 
               href={heroCta2Link} 
-              className="btn-secondary text-xs py-3 rounded-xl touch-target text-center"
+              className="border border-[#1E3B2E] text-[#1E3B2E] font-bold text-xs py-3 px-3 rounded-xl touch-target text-center flex items-center justify-center"
             >
               <span>{heroCta2Text}</span>
             </Link>
@@ -259,33 +263,25 @@ export default function HomeClient({
         </div>
       </section>
 
-      {/* 1B. DESKTOP HERO SECTION (Full 12-Column Responsive Layout) */}
-      <section className="hidden md:block relative w-full py-12 md:py-20 border-b border-stone-200 bg-[#F9F6F0]">
+      {/* 1B. DESKTOP HERO SECTION (Editorial Forest Green & Kraft Stage) */}
+      <section className="hidden md:block relative w-full py-12 md:py-20 border-b border-[#1E3B2E] bg-[#1E3B2E] text-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-8 w-full">
           <div className="grid grid-cols-1 md:grid-cols-12 gap-8 md:gap-12 items-center">
             
             {/* Left: Value Proposition */}
             <div className="md:col-span-7 flex flex-col gap-5">
-              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-stone-200/70 border border-stone-300 w-fit">
-                <div className="w-5 h-5 rounded-full overflow-hidden bg-white/90 p-0.5 border border-stone-300/80 shrink-0">
-                  <Image
-                    src="/images/arenguade-icon-transparent.png"
-                    alt="Arenguade Seal"
-                    width={20}
-                    height={20}
-                    className="w-full h-full object-contain"
-                  />
-                </div>
-                <span className="text-[11px] font-bold tracking-wider text-stone-700 uppercase">
+              <div className="inline-flex items-center gap-2.5 text-[#E0B382] text-[11px] font-bold uppercase tracking-[0.18em] w-fit">
+                <span className="w-6 h-px bg-[#E0B382] inline-block" />
+                <span>
                   {cmsContent.hero_badge || (lang === "am" ? t.hero_badge : heroBadge)}
                 </span>
               </div>
 
-              <h1 className="font-serif text-3xl sm:text-5xl lg:text-6xl font-bold leading-[1.12] text-stone-900 tracking-tight">
+              <h1 className="font-serif text-3xl sm:text-5xl lg:text-6xl font-bold leading-[1.04] text-white tracking-tight">
                 {cmsContent.hero_headline || (lang === "am" ? t.hero_headline : heroHeadline)}
               </h1>
 
-              <p className="text-stone-600 text-sm sm:text-lg max-w-xl leading-relaxed">
+              <p className="text-white/75 text-sm sm:text-lg max-w-xl leading-relaxed">
                 {cmsContent.hero_subline || (lang === "am" ? t.hero_subline : heroSubline)}
               </p>
 
@@ -293,7 +289,7 @@ export default function HomeClient({
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2">
                 <Link 
                   href={heroCta1Link} 
-                  className="btn-primary touch-target text-center"
+                  className="bg-[#8C4B31] hover:bg-[#a65a3c] text-white font-bold px-6 py-3.5 rounded-xl touch-target text-center inline-flex items-center justify-center gap-2.5 transition-colors shadow-md"
                 >
                   <ShoppingBag size={18} />
                   <span>{heroCta1Text || t.hero_cta_portfolio}</span>
@@ -302,23 +298,23 @@ export default function HomeClient({
 
                 <Link 
                   href={heroCta2Link} 
-                  className="btn-secondary touch-target text-center"
+                  className="border border-white/50 hover:border-white text-white font-bold px-6 py-3.5 rounded-xl touch-target text-center inline-flex items-center justify-center gap-2 transition-colors"
                 >
-                  <BookOpen size={18} className="text-[#8C4B31]" />
+                  <BookOpen size={18} className="text-[#E0B382]" />
                   <span>{heroCta2Text || t.hero_cta_design}</span>
                 </Link>
               </div>
 
               {/* Trust Badges */}
-              <div className="pt-4 mt-2 border-t border-stone-200/90 flex flex-wrap items-center gap-2 sm:gap-3 text-xs font-semibold text-stone-700">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-stone-100/90 border border-stone-200/80 shadow-2xs">
-                  <CheckCircle2 size={14} className="text-[#1E3B2E]" /> {stat1Val} {stat1Label}
+              <div className="pt-5 mt-2 border-t border-white/15 flex flex-wrap items-center gap-3 text-xs font-semibold text-white/80">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 border border-white/15">
+                  <CheckCircle2 size={14} className="text-[#E0B382]" /> {stat1Val} {stat1Label}
                 </span>
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-stone-100/90 border border-stone-200/80 shadow-2xs">
-                  <CheckCircle2 size={14} className="text-[#1E3B2E]" /> {stat2Val} {stat2Label}
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 border border-white/15">
+                  <CheckCircle2 size={14} className="text-[#E0B382]" /> {stat2Val} {stat2Label}
                 </span>
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-stone-100/90 border border-stone-200/80 shadow-2xs">
-                  <CheckCircle2 size={14} className="text-[#1E3B2E]" /> {stat3Val} {stat3Label}
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 border border-white/15">
+                  <CheckCircle2 size={14} className="text-[#E0B382]" /> {stat3Val} {stat3Label}
                 </span>
               </div>
             </div>

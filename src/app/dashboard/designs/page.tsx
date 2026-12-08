@@ -4,8 +4,11 @@ import { useState, useEffect, useMemo, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import BagDesignBlueprint from "@/components/BagDesignBlueprint";
+import { ProductionTimeline } from "@/components/ProductionTimeline";
+import { PRODUCT_TYPE_LABELS, type ProductType } from "@/utils/productTypes";
 import { isValidUUID } from "@/utils/uuid";
 import { uploadFileSafely } from "@/utils/fileUpload";
+import { useLanguage } from "@/context/LanguageContext";
 import {
   PenTool,
   Sparkles,
@@ -81,6 +84,8 @@ function parseSpecs(design: DesignItem): Record<string, any> {
 }
 
 function CustomerDesignsContent() {
+  const { language } = useLanguage();
+  const isAm = language === "am";
   const searchParams = useSearchParams();
   const focusedDesignId = searchParams?.get("id") || null;
 
@@ -225,21 +230,20 @@ function CustomerDesignsContent() {
     const file = paymentFiles[designId];
     const refVal = (paymentRefs[designId] || "").trim();
 
-    if (!file && !refVal) {
+    if (!file || !refVal) {
       showToast(
         "error",
-        "Please upload your payment screenshot (or enter your transaction reference ID)."
+        isAm
+          ? "እባክዎ የክፍያ ደረሰኝ ፎቶ እና የግብይት መለያ ቁጥር (Reference) ሁለቱንም ያስገቡ።"
+          : "Both a payment screenshot and a transaction reference number are required."
       );
       return;
     }
 
     setUploadingId(designId);
     try {
-      let uploadedFilePath = "";
-      if (file) {
-        const uploadRes = await uploadFileSafely(file, "payment-proofs");
-        uploadedFilePath = uploadRes.filePath;
-      }
+      const uploadRes = await uploadFileSafely(file, "payment-proofs");
+      const uploadedFilePath = uploadRes.filePath;
 
       const specs = parseSpecs(design);
       const rawBankId =
@@ -257,7 +261,7 @@ function CustomerDesignsContent() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action,
-          payment_proof_url: uploadedFilePath || `qr-ref://${refVal}`,
+          payment_proof_url: uploadedFilePath,
           payment_ref: refVal,
           qr_code_ref: refVal,
           bank_account_id: validBankId,
@@ -368,20 +372,26 @@ function CustomerDesignsContent() {
               <PenTool size={13} />
               <span>Custom Packaging Pipeline</span>
             </div>
-            <h1 className="font-serif text-3xl sm:text-4xl font-bold text-stone-900">
-              My Custom Designs &amp; Orders
+            <div className="inline-flex items-center gap-2 text-[#8C4B31] text-[11px] font-bold uppercase tracking-[0.18em] mb-1.5">
+              <span className="w-6 h-px bg-[#8C4B31] inline-block" />
+              <span>{isAm ? "የደንበኛ ዲዛይን እና ትዕዛዝ መከታተያ" : "Custom Packaging & Tracking"}</span>
+            </div>
+            <h1 className="font-serif text-3xl sm:text-4xl font-bold text-[#1E3B2E]">
+              {isAm ? "የእኔ ብጁ ዲዛይኖች እና ትዕዛዞች" : "My Custom Designs & Orders"}
             </h1>
-            <p className="text-xs text-stone-500 mt-1">
-              Track admin design approval (&ldquo;We Can Do It!&rdquo;), transfer to company accounts, upload payment screenshots, and coordinate final delivery.
+            <p className="text-xs text-[#746f67] mt-1">
+              {isAm
+                ? "የዋጋ ግምትን ይቀበሉ፣ የክፍያ ደረሰኝ ይላኩ እና የምርት ሂደቱን ይከታተሉ።"
+                : "Review engineering quotes, transfer to company accounts, upload payment proofs, and track production."}
             </p>
           </div>
 
           <Link
             href="/design-submission"
-            className="px-6 py-3 rounded-full bg-[#1E3B2E] hover:bg-[#8C4B31] text-white text-xs font-bold transition-all shadow-md inline-flex items-center gap-2 self-start sm:self-auto"
+            className="px-6 py-3 rounded-xl bg-[#8C4B31] hover:bg-[#1E3B2E] text-white text-xs font-bold transition-all shadow-sm inline-flex items-center gap-2 self-start sm:self-auto"
           >
             <PenTool size={14} />
-            <span>Submit New Custom Bag</span>
+            <span>{isAm ? "አዲስ ዲዛይን ይላኩ" : "Start New Quote"}</span>
           </Link>
         </div>
 
@@ -499,9 +509,9 @@ function CustomerDesignsContent() {
                 return 0;
               });
 
+              const showQuoteDecisionBox = design.status === "quoted";
               const showPaymentUploadBox =
-                (design.status === "quoted" || (isAccepted && (!isPaymentSubmitted || isPaymentRejected))) &&
-                !isPaymentVerified;
+                isAccepted && (!isPaymentSubmitted || isPaymentRejected) && !isPaymentVerified;
 
               const previewImg = paymentPreviews[design.id];
               const selectedFile = paymentFiles[design.id];
@@ -522,6 +532,17 @@ function CustomerDesignsContent() {
                         <span className="font-mono text-xs font-bold text-stone-500">
                           Ref #{design.id.substring(0, 8)}
                         </span>
+                        {(() => {
+                          const pt: ProductType = (design as any).product_type || specsObj.product_type || "paper_bag";
+                          const label = PRODUCT_TYPE_LABELS[pt] || PRODUCT_TYPE_LABELS.paper_bag;
+                          return (
+                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#FAF7F2] text-[#1E3B2E] border border-[#d9d2c7]">
+                              {isAm ? label.am : label.en}
+                              {pt === "corrugated_box" && specsObj.flute_grade ? ` • ${specsObj.flute_grade} Flute` : ""}
+                              {pt === "safety_box" && specsObj.capacity ? ` • ${specsObj.capacity}` : ""}
+                            </span>
+                          );
+                        })()}
                         <span
                           className={`px-3 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
                             design.status === "quoted"
@@ -548,7 +569,11 @@ function CustomerDesignsContent() {
                             : isPaymentRejected
                             ? "Payment Re-upload Needed"
                             : isPaymentSubmitted
-                            ? "Verifying Screenshot"
+                            ? isAm ? "ደረሰኝ በመረጋገጥ ላይ" : "Verifying Screenshot"
+                            : design.status === "new" || design.status === "reviewing"
+                            ? isAm ? "በግምገማ ላይ" : "Under review"
+                            : design.status === "declined"
+                            ? isAm ? "ውድቅ ተደርጓል" : "Declined"
                             : design.status}
                         </span>
                       </div>
@@ -574,7 +599,7 @@ function CustomerDesignsContent() {
                       ) : (
                         <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold">
                           <Clock size={13} className="text-amber-600" />
-                          <span>Under Factory Review</span>
+                          <span>{isAm ? "በግምገማ ላይ" : "Under review"}</span>
                         </div>
                       )}
                     </div>
@@ -591,9 +616,35 @@ function CustomerDesignsContent() {
                     >
                       <div className="flex items-center gap-1.5 font-bold">
                         <MessageSquare size={14} />
-                        <span>Message from Admin / Factory Desk:</span>
+                        <span>{isAm ? "ከፋብሪካው የተላከ መልእክት:" : "Message from Admin / Factory Desk:"}</span>
                       </div>
                       <p className="leading-relaxed font-medium">&ldquo;{design.admin_reply}&rdquo;</p>
+                      {design.status === "declined" && (
+                        <div className="pt-2">
+                          <Link
+                            href={`/design-submission?resubmit=${design.id}`}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#8C4B31] hover:bg-[#1E3B2E] text-white text-xs font-bold transition-colors"
+                          >
+                            <PenTool size={13} />
+                            <span>{isAm ? "ዲዛይኑን አስተካክለው እንደገና ይላኩ" : "Edit & Resubmit Without Retyping"}</span>
+                            <ArrowRight size={13} />
+                          </Link>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {design.status === "declined" && !design.admin_reply && (
+                    <div className="p-4 rounded-2xl border bg-red-50/70 border-red-200 text-red-900 text-xs flex flex-wrap items-center justify-between gap-3">
+                      <span>{isAm ? "ይህ ዲዛይን ውድቅ ተደርጓል። አስተካክለው እንደገና መላክ ይችላሉ።" : "This design was declined. You can edit your specs and resubmit."}</span>
+                      <Link
+                        href={`/design-submission?resubmit=${design.id}`}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#8C4B31] hover:bg-[#1E3B2E] text-white text-xs font-bold transition-colors"
+                      >
+                        <PenTool size={13} />
+                        <span>{isAm ? "ዲዛይኑን አስተካክለው እንደገና ይላኩ" : "Edit & Resubmit Without Retyping"}</span>
+                        <ArrowRight size={13} />
+                      </Link>
                     </div>
                   )}
 
@@ -611,48 +662,107 @@ function CustomerDesignsContent() {
                     </div>
                   )}
 
-                  {/* STEP 2 & 3 UNIFIED PANEL: "We Can Do It!" + Accounts + Screenshot Upload */}
+                  {/* STEP 2: QUOTE DECISION (One Clear Main Action: Accept Quote or Decline) */}
+                  {showQuoteDecisionBox && (
+                    <div className="p-4 sm:p-6 bg-[#FAF7F2] rounded-2xl border border-[#d9d2c7] space-y-4">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div className="space-y-1.5">
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#1E3B2E] text-white text-[10px] font-bold uppercase tracking-wider">
+                            <CheckCircle2 size={12} className="text-[#e0b382]" />
+                            <span>{isAm ? "ዋጋ ቀርቧል" : "Quote Ready for Your Decision"}</span>
+                          </span>
+                          <h3 className="font-serif text-lg sm:text-xl font-bold text-[#1E3B2E]">
+                            {isAm
+                              ? `ጠቅላላ ዋጋ: ${Number(design.quoted_price || 0).toLocaleString()} ETB`
+                              : `Quoted Total: ${Number(design.quoted_price || 0).toLocaleString()} ETB`}
+                          </h3>
+                          {(specsObj.deposit_amount || specsObj.expected_production_time) && (
+                            <div className="flex flex-wrap gap-2">
+                              {specsObj.deposit_amount && (
+                                <span className="px-2.5 py-1 rounded-lg bg-white border border-[#d9d2c7] text-[11px] font-bold text-[#1E3B2E]">
+                                  {isAm ? "ቅድመ ክፍያ:" : "Required Deposit:"} {Number(specsObj.deposit_amount).toLocaleString()} ETB
+                                </span>
+                              )}
+                              {specsObj.expected_production_time && (
+                                <span className="px-2.5 py-1 rounded-lg bg-white border border-[#d9d2c7] text-[11px] font-bold text-stone-800">
+                                  {isAm ? "የማምረቻ ጊዜ:" : "Expected Production Time:"} {specsObj.expected_production_time}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleRespondToQuote(design.id, "accept")}
+                            disabled={actionLoadingId === design.id}
+                            className="px-5 py-3 rounded-xl bg-[#8C4B31] hover:bg-[#1E3B2E] text-white text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer shadow-sm"
+                          >
+                            <Check size={14} />
+                            <span>{isAm ? "ዋጋውን ተቀበል እና ክፍያ ቀጥል" : "Accept Quote"}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRespondToQuote(design.id, "decline")}
+                            disabled={actionLoadingId === design.id}
+                            className="px-4 py-3 rounded-xl bg-white hover:bg-red-50 text-stone-700 hover:text-red-700 text-xs font-bold border border-[#d9d2c7] transition-colors cursor-pointer"
+                          >
+                            {isAm ? "ውድቅ አድርግ" : "Decline"}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* STEP 3: ACCOUNTS + SCREENSHOT UPLOAD (Shown After Accepting Price) */}
                   {showPaymentUploadBox && (
-                    <div className="p-4 sm:p-6 bg-gradient-to-br from-purple-50/70 via-emerald-50/40 to-[#FAF7F2] rounded-2xl sm:rounded-3xl border-2 border-[#1E3B2E]/25 space-y-5 shadow-sm overflow-hidden">
+                    <div className="p-4 sm:p-6 bg-[#FAF7F2] rounded-2xl border border-[#d9d2c7] space-y-5 shadow-xs overflow-hidden">
                       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                         <div className="space-y-1">
                           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#1E3B2E] text-white text-[10px] font-bold uppercase">
-                            <CheckCircle2 size={12} className="text-emerald-300" />
+                            <CheckCircle2 size={12} className="text-[#e0b382]" />
                             <span>
-                              {design.status === "quoted"
-                                ? "We Can Do It! Factory Verified Your Design"
-                                : "Step 3: Send Payment & Upload Screenshot"}
+                              {isAm ? "ደረጃ 3: ክፍያ ይፈጽሙ እና ደረሰኝ ይላኩ" : "Step 3: Send Payment & Upload Screenshot"}
                             </span>
                           </div>
-                          <h3 className="font-serif text-lg sm:text-xl font-bold text-stone-900 pt-1">
-                            Pay {design.quoted_price ? `${Number(design.quoted_price).toLocaleString()} ETB` : "Quoted Amount"} &amp; Upload Screenshot
+                          <h3 className="font-serif text-lg sm:text-xl font-bold text-[#1E3B2E] pt-1">
+                            {isAm
+                              ? `የሚከፈል መጠን: ${
+                                  specsObj.deposit_amount
+                                    ? `${Number(specsObj.deposit_amount).toLocaleString()} ETB (ቅድመ ክፍያ)`
+                                    : design.quoted_price
+                                    ? `${Number(design.quoted_price).toLocaleString()} ETB`
+                                    : ""
+                                }`
+                              : `Amount Due: ${
+                                  specsObj.deposit_amount
+                                    ? `${Number(specsObj.deposit_amount).toLocaleString()} ETB Deposit`
+                                    : design.quoted_price
+                                    ? `${Number(design.quoted_price).toLocaleString()} ETB`
+                                    : "Quoted Amount"
+                                }`}
                           </h3>
-                          <p className="text-xs text-stone-600 max-w-2xl leading-relaxed">
-                            1. Transfer the total amount to one of the company accounts below. 2. Attach your transfer screenshot (and optional reference code). 3. Submit so Admin can approve and start production!
+                          {(specsObj.deposit_amount || specsObj.expected_production_time) && (
+                            <div className="flex flex-wrap gap-2 pt-1">
+                              {specsObj.deposit_amount && (
+                                <span className="px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-[11px] font-bold text-[#1E3B2E]">
+                                  {isAm ? "ቅድመ ክፍያ:" : "Required Deposit:"} {Number(specsObj.deposit_amount).toLocaleString()} ETB
+                                </span>
+                              )}
+                              {specsObj.expected_production_time && (
+                                <span className="px-2.5 py-1 rounded-lg bg-white border border-stone-200 text-[11px] font-bold text-stone-800">
+                                  {isAm ? "የማምረቻ ጊዜ:" : "Expected Production Time:"} {specsObj.expected_production_time}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                          <p className="text-xs text-[#746f67] max-w-2xl leading-relaxed">
+                            {isAm
+                              ? "1. ከታች ባሉት የኩባንያ አካውንቶች ክፍያ ይፈጽሙ። 2. የክፍያ ደረሰኝ ፎቶ እና የግብይት መለያ ቁጥር ያያይዙ። 3. አስተዳዳሪው አረጋግጦ ምርቱን እንዲጀምር ይላኩ!"
+                              : "1. Transfer the amount due to one of the company accounts below. 2. Attach your transfer screenshot and transaction reference. 3. Submit so Admin can approve and start production!"}
                           </p>
                         </div>
-
-                        {design.status === "quoted" && (
-                          <div className="flex flex-wrap items-center gap-2 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => handleRespondToQuote(design.id, "accept")}
-                              disabled={actionLoadingId === design.id}
-                              className="px-4 py-2 rounded-full bg-white hover:bg-stone-100 text-[#1E3B2E] border border-[#1E3B2E]/30 text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
-                            >
-                              <Check size={13} />
-                              <span>Accept Quote</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleRespondToQuote(design.id, "decline")}
-                              disabled={actionLoadingId === design.id}
-                              className="px-4 py-2 rounded-full bg-white hover:bg-red-50 text-stone-700 hover:text-red-700 text-xs font-bold border border-stone-300 transition-colors cursor-pointer"
-                            >
-                              Decline
-                            </button>
-                          </div>
-                        )}
                       </div>
 
                       {/* Official Company Accounts Grid */}
@@ -787,10 +897,13 @@ function CustomerDesignsContent() {
                           <div className="flex flex-col justify-between space-y-3">
                             <div>
                               <label className="block text-xs font-bold text-stone-800 uppercase tracking-wider mb-1.5">
-                                2. Bank / Telebirr Transaction Ref (Optional)
+                                {isAm
+                                  ? "2. የባንክ / ቴሌብር የግብይት መለያ ቁጥር *"
+                                  : "2. Bank / Telebirr Transaction Ref *"}
                               </label>
                               <input
                                 type="text"
+                                required
                                 placeholder="e.g. FT25123456 or Telebirr Transaction ID"
                                 value={enteredRef}
                                 onChange={(e) =>
@@ -805,16 +918,22 @@ function CustomerDesignsContent() {
 
                             <button
                               type="button"
-                              disabled={uploadingId === design.id || (!selectedFile && !enteredRef.trim())}
+                              disabled={uploadingId === design.id || !selectedFile || !enteredRef.trim()}
                               onClick={() => handlePaymentSubmit(design)}
                               className="w-full px-6 py-3 rounded-xl bg-[#1E3B2E] hover:bg-[#8C4B31] text-white text-xs font-bold transition-all shadow-sm flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
                             >
                               <Upload size={14} className="shrink-0" />
                               <span>
                                 {uploadingId === design.id
-                                  ? "Uploading Screenshot..."
+                                  ? isAm
+                                    ? "በመላክ ላይ..."
+                                    : "Uploading Screenshot..."
                                   : design.status === "quoted"
-                                  ? "Accept Quote & Send Payment Screenshot"
+                                  ? isAm
+                                    ? "ዋጋውን ተቀበል እና የክፍያ ደረሰኝ ላክ"
+                                    : "Accept Quote & Send Payment Screenshot"
+                                  : isAm
+                                  ? "የክፍያ ደረሰኝ ላክ"
                                   : "Submit Payment Screenshot"}
                               </span>
                             </button>
@@ -892,40 +1011,22 @@ function CustomerDesignsContent() {
                         </div>
                       </div>
 
-                      <div className="p-5 bg-white rounded-3xl border border-stone-200 shadow-xs space-y-4">
+                      <div className="p-4 sm:p-5 bg-white rounded-3xl border border-stone-200 shadow-xs space-y-4">
                         <div className="flex items-center justify-between border-b border-stone-100 pb-3">
                           <div className="flex items-center gap-2">
                             <Layers size={18} className="text-[#1E3B2E]" />
                             <h4 className="font-serif text-sm font-bold text-stone-900">
-                              Live Manufacturing Progress
+                              {isAm ? "የቀጥታ የምርት ሂደት" : "Live Manufacturing Timeline"}
                             </h4>
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
-                          {MANUFACTURING_STEPS.map((step, idx) => {
-                            const isDone = idx <= activeStepIdx;
-                            const isCurrent = idx === activeStepIdx;
-                            return (
-                              <div
-                                key={step.id}
-                                className={`p-3.5 rounded-2xl border transition-all ${
-                                  isDone
-                                    ? "bg-emerald-50/80 border-emerald-200 text-emerald-950"
-                                    : isCurrent
-                                    ? "bg-amber-50/70 border-amber-300 text-amber-950 ring-1 ring-amber-300"
-                                    : "bg-[#FAF7F2] border-stone-200 text-stone-400"
-                                }`}
-                              >
-                                <div className="flex items-center justify-between mb-1">
-                                  <span className="text-[10px] font-bold uppercase">{step.title}</span>
-                                  {isDone && <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />}
-                                </div>
-                                <p className="text-[10px] leading-tight opacity-80">{step.desc}</p>
-                              </div>
-                            );
-                          })}
-                        </div>
+                        <ProductionTimeline
+                          currentStage={currentStage}
+                          stageHistory={Array.isArray(specsObj.stage_history) ? specsObj.stage_history : []}
+                          currentLocation={specsObj.current_location}
+                          expectedDate={specsObj.expected_date}
+                        />
                       </div>
                     </div>
                   )}

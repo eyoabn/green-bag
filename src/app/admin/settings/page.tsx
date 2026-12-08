@@ -49,6 +49,7 @@ import {
   mergeStudioConfig,
   extractDesignPricing
 } from "@/utils/designPricing";
+import { BRAND_CONFIG } from "@/config/brand";
 
 const FACTORY_PRESET_IMAGES = [
   { label: "Studio Kraft Bag (Default)", url: "/images/photo_3_2026-09-05_00-36-02.jpg" },
@@ -64,10 +65,10 @@ export default function AdminSettingsPage() {
   const [previewDevice, setPreviewDevice] = useState<"mobile" | "desktop">("mobile");
 
   // Company Legal Credentials
-  const [companyName, setCompanyName] = useState("Ethiopia Arenguade Paper Product");
-  const [contactPhone, setContactPhone] = useState("+251 911 223 344");
-  const [contactEmail, setContactEmail] = useState("info@arenguadepaper.com");
-  const [address, setAddress] = useState("Bole Sub-City, Woreda 03, Addis Ababa, Ethiopia");
+  const [companyName, setCompanyName] = useState<string>(BRAND_CONFIG.companyName);
+  const [contactPhone, setContactPhone] = useState<string>(BRAND_CONFIG.contactPhone);
+  const [contactEmail, setContactEmail] = useState<string>(BRAND_CONFIG.contactEmail);
+  const [address, setAddress] = useState<string>(BRAND_CONFIG.address);
   const [taxId, setTaxId] = useState("ETH-TIN-2024-001");
   const [settlementDays, setSettlementDays] = useState(3);
   

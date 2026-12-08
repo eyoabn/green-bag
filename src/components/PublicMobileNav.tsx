@@ -50,13 +50,13 @@ export default function PublicMobileNav() {
         <span>{lang === "am" ? "መነሻ" : "Home"}</span>
       </Link>
 
-      {/* 2. Bags */}
+      {/* 2. Catalog */}
       <Link
         href="/products"
         className={`touch-target ${isProducts ? "active" : ""}`}
       >
         <ShoppingBag size={19} />
-        <span>{lang === "am" ? "ስብስቦች" : "Bags"}</span>
+        <span>{lang === "am" ? "ምርቶች" : "Catalog"}</span>
       </Link>
 
       {/* 3. Studio */}

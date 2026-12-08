@@ -215,38 +215,41 @@ export default function HomeClient({
           </div>
         </div>
 
-        <div className="px-5 pt-7 pb-4">
+        <div className="px-4 pt-6 pb-4">
           <div className="inline-flex items-center gap-2 text-[#8C4B31] text-[10px] font-bold uppercase tracking-[0.18em]">
             <span className="w-5 h-px bg-[#8C4B31] inline-block" />
             <span>{mobileEyebrow}</span>
           </div>
-          <h1 className="font-serif text-[38px] font-semibold leading-[1.02] tracking-tight text-[#1E3B2E] mt-2 mb-3 whitespace-pre-line">
+          <h1 className="font-serif text-[34px] font-semibold leading-[1.04] tracking-tight text-[#1E3B2E] mt-2 mb-2 whitespace-pre-line">
             {mobileHeadline}
           </h1>
-          <p className="text-[#746f67] text-xs sm:text-sm leading-relaxed mb-6">
+          <p className="text-xs font-semibold text-[#8C4B31] mb-2">
+            {BRAND_CONFIG.amharicTagline}
+          </p>
+          <p className="text-[#746f67] text-xs leading-relaxed mb-5">
             {mobileSubline}
           </p>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 gap-2.5">
             <Link 
               href={heroCta1Link} 
-              className="bg-[#8C4B31] hover:bg-[#1E3B2E] text-white font-bold text-xs py-3 px-3 rounded-xl touch-target text-center flex items-center justify-center gap-1.5 shadow-md"
+              className="bg-[#8C4B31] hover:bg-[#1E3B2E] text-white font-bold text-xs py-3.5 px-4 rounded-xl touch-target text-center flex items-center justify-center gap-2 shadow-md"
             >
-              <span>{heroCta1Text}</span>
+              <span>{lang === "am" ? "ምርቶችን ይመልከቱ" : heroCta1Text}</span>
               <ArrowRight size={15} />
             </Link>
             <Link 
-              href={heroCta2Link} 
-              className="border border-[#1E3B2E] text-[#1E3B2E] font-bold text-xs py-3 px-3 rounded-xl touch-target text-center flex items-center justify-center"
+              href="/design-submission" 
+              className="border border-[#1E3B2E] text-[#1E3B2E] font-bold text-xs py-3 px-4 rounded-xl touch-target text-center flex items-center justify-center"
             >
-              <span>{heroCta2Text}</span>
+              <span>{lang === "am" ? "ብጁ የማሸጊያ ስቱዲዮ" : "Custom design studio"}</span>
             </Link>
           </div>
         </div>
 
         {/* Mobile Trust Strip */}
         <div className="md:hidden">
-          <div className="trust-strip hide-scrollbar mt-4">
+          <div className="trust-strip hide-scrollbar mt-3">
             <div className="trust-chip">
               <strong>{stat1Val}</strong>
               <span>{stat1Label}</span>
@@ -258,6 +261,56 @@ export default function HomeClient({
             <div className="trust-chip">
               <strong>{stat3Val}</strong>
               <span>{stat3Label}</span>
+            </div>
+          </div>
+
+          {/* Mobile Three Specialist Product Lines */}
+          <div className="px-4 pt-6 pb-2 space-y-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#8C4B31] block">
+                  {lang === "am" ? "የምርት መስመሮች" : "Built for every brief"}
+                </span>
+                <h2 className="font-serif text-xl font-bold text-[#1E3B2E]">
+                  {lang === "am" ? "ሶስት ዋና የማሸጊያ ምርቶች" : "Three specialist product lines"}
+                </h2>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5">
+              {[
+                {
+                  num: "01",
+                  title: lang === "am" ? "የካርቶን ሳጥኖች" : "Corrugated Boxes",
+                  spec: "E / B / C / BC flute · Custom L × W × H",
+                  href: "/design-submission",
+                },
+                {
+                  num: "02",
+                  title: lang === "am" ? "የደህንነት ሳጥኖች" : "Medical & Sharps Safety",
+                  spec: "2.5L–20L · Fixed capacities · Regulatory print",
+                  href: "/design-submission",
+                },
+                {
+                  num: "03",
+                  title: lang === "am" ? "የወረቀት ቦርሳዎች" : "Boutique & Event Bags",
+                  spec: "160–300 GSM · Cotton / twisted handle",
+                  href: "/products",
+                },
+              ].map((line) => (
+                <Link
+                  key={line.num}
+                  href={line.href}
+                  className="p-4 rounded-2xl bg-white border border-[#e7e5e4] flex items-center justify-between gap-3 active:scale-[0.99] transition-transform"
+                >
+                  <div className="min-w-0">
+                    <span className="text-[10px] font-mono font-bold text-[#8C4B31]">{line.num}</span>
+                    <h3 className="font-serif text-base font-bold text-[#1E3B2E] truncate">{line.title}</h3>
+                    <p className="text-[11px] text-[#78716c] truncate">{line.spec}</p>
+                  </div>
+                  <ArrowRight size={16} className="text-[#1E3B2E] shrink-0" />
+                </Link>
+              ))}
             </div>
           </div>
         </div>

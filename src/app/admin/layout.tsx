@@ -29,6 +29,7 @@ import { getCurrentUser, getLocalUser, setLocalUser, AppUser } from "@/utils/aut
 import { createClient } from "@/utils/supabase/client";
 import NotificationBell from "@/components/NotificationBell";
 import { MobileBottomNav } from "@/components/MobileBottomNav";
+import { BRAND_CONFIG } from "@/config/brand";
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -191,7 +192,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             />
           </div>
           <div>
-            <span className="font-serif font-bold text-stone-900 text-sm block leading-tight">Arenguade Admin</span>
+            <span className="font-serif font-bold text-stone-900 text-sm block leading-tight">{BRAND_CONFIG.shortName} Admin</span>
             <span className="text-[10px] text-stone-500">{currentUser.full_name}</span>
           </div>
         </div>
@@ -227,7 +228,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             </div>
             <div>
               <div className="font-serif text-lg font-bold tracking-tight text-[#1E3B2E] leading-none">
-                Arenguade
+                {BRAND_CONFIG.shortName}
               </div>
               <div className="flex items-center gap-1.5 mt-1">
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />

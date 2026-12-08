@@ -25,7 +25,8 @@ import { useCurrency } from "@/components/CurrencyContext";
 
 interface OrderItem {
   id: string;
-  product_id: string;
+  product_id: string | null;
+  custom_design_id?: string | null;
   quantity: number;
   unit_price_snapshot: number;
   products?: {
@@ -652,13 +653,26 @@ export default function AdminOrdersPage() {
           <div className="bg-white rounded-3xl max-w-2xl w-full p-6 border border-stone-200 shadow-2xl relative max-h-[90vh] overflow-y-auto animate-fadeIn text-xs">
             
             <div className="flex items-center justify-between pb-3 border-b border-stone-100 mb-4">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="font-mono text-sm font-bold text-stone-900 bg-stone-100 px-2.5 py-0.5 rounded">
                   {selectedOrder.order_number}
                 </span>
                 <span className="font-bold uppercase tracking-wider text-[10px] px-2 py-0.5 rounded-full bg-stone-100 text-stone-800">
                   {selectedOrder.status.replace("_", " ")}
                 </span>
+                {(() => {
+                  const designItem = selectedOrder.order_items?.find((i) => i.custom_design_id);
+                  if (!designItem?.custom_design_id) return null;
+                  return (
+                    <Link
+                      href={`/admin/designs?id=${designItem.custom_design_id}`}
+                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#1E3B2E] text-white text-[10px] font-bold hover:bg-[#8C4B31] transition-colors"
+                    >
+                      <span>Open in Design Desk</span>
+                      <ArrowRight size={11} />
+                    </Link>
+                  );
+                })()}
               </div>
               <button
                 onClick={() => setSelectedOrder(null)}

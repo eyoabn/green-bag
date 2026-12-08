@@ -125,8 +125,18 @@ export default function Navbar() {
               title={lang === "en" ? "Switch to Amharic / አማርኛ" : "Switch to English"}
               aria-label="Toggle language"
             >
-              <Languages size={13} className="text-[#1E3B2E]" />
-              <span className="font-bold text-[#1E3B2E]">{lang === "en" ? "አማርኛ" : "English"}</span>
+              <span className="md:hidden inline-flex items-center gap-1 text-[11px] font-bold">
+                <span className={`px-1.5 py-0.5 rounded-full ${lang === "en" ? "bg-[#1E3B2E] text-white" : "text-stone-500"}`}>
+                  EN
+                </span>
+                <span className={`px-1.5 py-0.5 rounded-full ${lang === "am" ? "bg-[#1E3B2E] text-white" : "text-stone-500"}`}>
+                  አማ
+                </span>
+              </span>
+              <span className="hidden md:inline-flex items-center gap-1.5">
+                <Languages size={13} className="text-[#1E3B2E]" />
+                <span className="font-bold text-[#1E3B2E]">{lang === "en" ? "አማርኛ" : "English"}</span>
+              </span>
             </button>
 
             {/* Packaging Cart Trigger */}

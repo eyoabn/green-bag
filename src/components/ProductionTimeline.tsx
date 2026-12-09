@@ -67,8 +67,8 @@ export function ProductionTimeline({
   currentLocation?: string | null;
   expectedDate?: string | null;
 }) {
-  const { language } = useLanguage();
-  const isAm = language === "am";
+  const { lang } = useLanguage();
+  const isAm = lang === "am";
 
   const activeIndex = PRODUCTION_PIPELINE.findIndex((s) => s.id === currentStage);
   const effectiveIndex =

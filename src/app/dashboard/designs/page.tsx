@@ -84,8 +84,8 @@ function parseSpecs(design: DesignItem): Record<string, any> {
 }
 
 function CustomerDesignsContent() {
-  const { language } = useLanguage();
-  const isAm = language === "am";
+  const { lang } = useLanguage();
+  const isAm = lang === "am";
   const searchParams = useSearchParams();
   const focusedDesignId = searchParams?.get("id") || null;
 

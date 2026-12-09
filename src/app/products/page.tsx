@@ -44,8 +44,8 @@ export interface Product {
 }
 
 export default function ProductsPage() {
-  const { t, language } = useLanguage();
-  const isAm = language === "am";
+  const { t, lang } = useLanguage();
+  const isAm = lang === "am";
   const { addItem, setIsCartOpen } = useCart();
   const [productsList, setProductsList] = useState<Product[]>([]);
   const [categories, setCategories] = useState<string[]>(["All"]);

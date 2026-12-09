@@ -119,8 +119,8 @@ function getWorkflowBucket(design: DesignItem, specs: Record<string, any>): Work
 }
 
 function AdminDesignsContent() {
-  const { language } = useLanguage();
-  const isAm = language === "am";
+  const { lang } = useLanguage();
+  const isAm = lang === "am";
   const searchParams = useSearchParams();
   const focusedDesignId = searchParams?.get("id") || null;
 

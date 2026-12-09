@@ -454,8 +454,8 @@ function PrintVisualCard({
 }
 
 function DesignSubmissionForm() {
-  const { language } = useLanguage();
-  const isAm = language === "am";
+  const { lang } = useLanguage();
+  const isAm = lang === "am";
   const router = useRouter();
   const searchParams = useSearchParams();
 

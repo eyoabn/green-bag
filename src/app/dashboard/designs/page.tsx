@@ -4,6 +4,8 @@ import { useState, useEffect, useMemo, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import BagDesignBlueprint from "@/components/BagDesignBlueprint";
+import DesignSettlement, { type Settlement } from "@/components/DesignSettlement";
+import { useDesignUpdates } from "@/components/useDesignUpdates";
 import { ProductionTimeline } from "@/components/ProductionTimeline";
 import { PRODUCT_TYPE_LABELS, type ProductType } from "@/utils/productTypes";
 import { isValidUUID } from "@/utils/uuid";
@@ -44,6 +46,7 @@ interface BankAccount {
 }
 
 interface DesignItem {
+  settlement?: Settlement;
   id: string;
   submitted_by: string;
   title: string;
@@ -90,6 +93,7 @@ function CustomerDesignsContent() {
   const focusedDesignId = searchParams?.get("id") || null;
 
   const [designs, setDesigns] = useState<DesignItem[]>([]);
+  useDesignUpdates<DesignItem>(setDesigns,focusedDesignId);
   const [bankAccounts, setBankAccounts] = useState<BankAccount[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -131,7 +135,7 @@ function CustomerDesignsContent() {
     setErrorMsg(null);
     try {
       const [designsRes, banksRes] = await Promise.all([
-        fetch("/api/designs", { cache: "no-store" }),
+        fetch(`/api/designs?focus=${encodeURIComponent(focusedDesignId || "")}`, { cache: "no-store" }),
         fetch("/api/bank-accounts", { cache: "no-store" }).catch(() => null),
       ]);
 
@@ -206,7 +210,7 @@ function CustomerDesignsContent() {
       const res = await fetch(`/api/designs/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action }),
+        body: JSON.stringify({ action, expectedUpdatedAt:designs.find(d=>d.id===id)?.updated_at }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || `Failed to ${action} quote.`);
@@ -248,7 +252,7 @@ function CustomerDesignsContent() {
       const specs = parseSpecs(design);
       const rawBankId =
         selectedBanks[designId] ||
-        specs.designated_bank_account_id ||
+        bankAccounts.find(b=>b.id === specs.designated_bank_account_id)?.id ||
         bankAccounts[0]?.id ||
         null;
       const validBankId = rawBankId && isValidUUID(rawBankId) ? rawBankId : null;
@@ -261,6 +265,7 @@ function CustomerDesignsContent() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action,
+          expectedUpdatedAt:design.updated_at,
           payment_proof_url: uploadedFilePath,
           payment_ref: refVal,
           qr_code_ref: refVal,
@@ -494,14 +499,7 @@ function CustomerDesignsContent() {
               const blueprintOpen = expandedBlueprints[design.id] ?? false;
 
               // Combine snapshot banks from quote with live company bank accounts
-              const accountsToShow: BankAccount[] =
-                Array.isArray(specsObj.available_banks) && specsObj.available_banks.length > 0
-                  ? specsObj.available_banks
-                  : bankAccounts.length > 0
-                  ? bankAccounts
-                  : specsObj.designated_bank
-                  ? [specsObj.designated_bank]
-                  : [];
+               const accountsToShow: BankAccount[] = bankAccounts;
 
               const sortedAccounts = [...accountsToShow].sort((a, b) => {
                 if (specsObj.designated_bank_account_id === a.id) return -1;
@@ -511,7 +509,7 @@ function CustomerDesignsContent() {
 
               const showQuoteDecisionBox = design.status === "quoted";
               const showPaymentUploadBox =
-                isAccepted && (!isPaymentSubmitted || isPaymentRejected) && !isPaymentVerified;
+                 (isAccepted || showQuoteDecisionBox) && (!isPaymentSubmitted || isPaymentRejected) && !isPaymentVerified;
 
               const previewImg = paymentPreviews[design.id];
               const selectedFile = paymentFiles[design.id];
@@ -918,7 +916,7 @@ function CustomerDesignsContent() {
 
                             <button
                               type="button"
-                              disabled={uploadingId === design.id || !selectedFile || !enteredRef.trim()}
+                              disabled={uploadingId === design.id || !selectedFile || !enteredRef.trim() || !bankAccounts.length}
                               onClick={() => handlePaymentSubmit(design)}
                               className="w-full px-6 py-3 rounded-xl bg-[#1E3B2E] hover:bg-[#8C4B31] text-white text-xs font-bold transition-all shadow-sm flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
                             >
@@ -971,6 +969,7 @@ function CustomerDesignsContent() {
                   )}
 
                   {/* STEP 4: PAYMENT APPROVED -> LIVE PRODUCTION PROGRESS */}
+                  {design.settlement && <DesignSettlement id={design.id} settlement={design.settlement} receipt={specsObj.balance_receipt} banks={bankAccounts} refresh={loadData}/>}
                   {isPaymentVerified && (
                     <div className="space-y-4">
                       <div className="p-5 bg-gradient-to-r from-emerald-900 to-[#1E3B2E] rounded-3xl text-white shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -994,8 +993,8 @@ function CustomerDesignsContent() {
                               {isDelivered
                                 ? "Your custom packaging consignment has been delivered. Thank you for partnering with Arenguade!"
                                 : isFinished
-                                ? "All bags are finished and inspected. Choose your delivery method below."
-                                : "Our admin approved your payment screenshot and your custom bag run is currently being manufactured."}
+                                ? "Your packaging is finished and inspected. Choose your delivery method below."
+                                : "The factory verified your receipt. Follow the latest station and expected date below."}
                             </p>
                           </div>
                         </div>
@@ -1006,7 +1005,7 @@ function CustomerDesignsContent() {
                           </span>
                           <span className="text-xs font-bold text-white flex items-center gap-1 sm:justify-end">
                             <MapPin size={12} className="text-amber-300" />
-                            <span>Addis Ababa Plant</span>
+                            <span>{specsObj.current_location || "Awaiting station assignment"}</span>
                           </span>
                         </div>
                       </div>
@@ -1042,7 +1041,7 @@ function CustomerDesignsContent() {
                               Production Finished — Choose Delivery Method
                             </h4>
                             <p className="text-[11px] text-stone-600">
-                              Your bags passed quality inspection. Select factory pickup or direct van delivery.
+                              Your packaging passed quality inspection. Select factory pickup or direct delivery.
                             </p>
                           </div>
                         </div>
@@ -1066,7 +1065,7 @@ function CustomerDesignsContent() {
                               {deliveryPref.option === "pickup" ? (
                                 <>
                                   <Building2 size={14} className="text-[#8C4B31]" />
-                                  <span>Factory Pickup at Bole Showroom</span>
+                                  <span>Factory pickup</span>
                                 </>
                               ) : (
                                 <>
@@ -1082,7 +1081,7 @@ function CustomerDesignsContent() {
 
                           {deliveryPref.option === "pickup" ? (
                             <p className="text-[11px] text-stone-600">
-                              <strong>Pickup Hub:</strong> Bole Sub-City, Arenguade Logistics Center (Mon–Sat 8:30 AM – 5:30 PM). Reference #{design.id.substring(0, 8)}.
+                              <strong>Collection point:</strong> {specsObj.pickup_location || "Confirm the collection point with the factory"}. Reference #{design.id.substring(0, 8)}.
                             </p>
                           ) : (
                             <p className="text-[11px] text-stone-600">
@@ -1110,10 +1109,10 @@ function CustomerDesignsContent() {
                             >
                               <span className="font-bold text-xs text-stone-900 flex items-center gap-1.5 mb-1">
                                 <Building2 size={14} className="text-[#8C4B31]" />
-                                <span>Factory Pickup (Free)</span>
+                                <span>Factory pickup</span>
                               </span>
                               <p className="text-[11px] text-stone-500">
-                                Collect directly from our Bole Showroom &amp; Factory Hub.
+                                {specsObj.pickup_location || "Confirm the collection point with the factory."}
                               </p>
                             </button>
 
@@ -1238,7 +1237,7 @@ function CustomerDesignsContent() {
                         {blueprintOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                         <span>
                           {blueprintOpen
-                            ? "Hide Submitted Bag Design & Parts"
+                            ? "Hide submitted packaging specification"
                             : "View Submitted Bag Visual, Logo & Every Part"}
                         </span>
                       </button>

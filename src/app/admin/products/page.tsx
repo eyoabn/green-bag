@@ -63,6 +63,7 @@ export default function AdminProductsPage() {
   const [formProductType, setFormProductType] = useState<ProductType>("paper_bag");
   const [formFluteGrade, setFormFluteGrade] = useState<string>("B");
   const [formClosureType, setFormClosureType] = useState<string>("Self-locking");
+  const [boxSize,setBoxSize] = useState({length_mm:320,width_mm:240,height_mm:120});
   const [formSafetyCapacity, setFormSafetyCapacity] = useState<string>("5L");
   const [formCertClaim, setFormCertClaim] = useState<string>("");
   const [formCertDocs, setFormCertDocs] = useState<string>("");
@@ -110,6 +111,7 @@ export default function AdminProductsPage() {
     setFormProductType("paper_bag");
     setFormFluteGrade("B");
     setFormClosureType("Self-locking");
+    setBoxSize({length_mm:320,width_mm:240,height_mm:120});
     setFormSafetyCapacity("5L");
     setFormCertClaim("");
     setFormCertDocs("");
@@ -134,6 +136,7 @@ export default function AdminProductsPage() {
     setFormProductType(pt);
     setFormFluteGrade(sp.flute_grade || "B");
     setFormClosureType(sp.closure_type || "Self-locking");
+    setBoxSize({length_mm:sp.length_mm || 320,width_mm:sp.width_mm || 240,height_mm:sp.height_mm || 120});
     setFormSafetyCapacity(sp.capacity || "5L");
     setFormCertClaim(sp.certification_claim || "");
     setFormCertDocs(Array.isArray(sp.certification_docs) ? sp.certification_docs.join(", ") : "");
@@ -288,7 +291,7 @@ export default function AdminProductsPage() {
 
     const typeSpecs: Record<string, any> =
       formProductType === "corrugated_box"
-        ? { flute_grade: formFluteGrade, closure_type: formClosureType }
+        ? { ...boxSize, flute_grade: formFluteGrade, closure_type: formClosureType }
         : formProductType === "safety_box"
         ? {
             capacity: formSafetyCapacity,
@@ -305,6 +308,8 @@ export default function AdminProductsPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             id: editingProduct.id,
+            is_client_work: formClientWork,
+            client: formClientWork ? formClient.trim() : "",
             name: formName.trim(),
             category: formCategory.trim(),
             product_type: formProductType,
@@ -663,6 +668,7 @@ export default function AdminProductsPage() {
 
               {formProductType === "corrugated_box" && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-[#FAF7F2] border border-stone-200">
+                  <div className="grid grid-cols-3 gap-2 sm:col-span-2">{(["length_mm","width_mm","height_mm"] as const).map(k=><label key={k} className="font-bold capitalize">{k.replace("_mm"," (mm)")}<input required type="number" min={30} max={3000} step={1} className="form-input" value={boxSize[k] || ""} onChange={e=>setBoxSize(s=>({...s,[k]:Number(e.target.value)}))}/></label>)}</div>
                   <div>
                     <label className="block font-bold text-stone-700 uppercase tracking-wider mb-1">
                       Flute Grade

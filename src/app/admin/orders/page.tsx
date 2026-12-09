@@ -60,6 +60,7 @@ interface OrderRecord {
   };
   order_items?: OrderItem[];
 }
+const designId = (order:OrderRecord) => order.order_items?.find(i=>i.custom_design_id)?.custom_design_id;
 
 export default function AdminOrdersPage() {
   const { formatPrice } = useCurrency();
@@ -247,6 +248,7 @@ export default function AdminOrdersPage() {
       const resJson = await res.json();
       if (res.ok && resJson.success) {
         fetchOrders();
+        setSelectedOrder(prev=>prev?.id===orderId ? {...prev,status:resJson.order.status} : prev);
         setActionSuccess(`Order transitioned to ${newStatus.toUpperCase()}`);
         setTimeout(() => setActionSuccess(""), 3500);
       } else {
@@ -474,7 +476,8 @@ export default function AdminOrdersPage() {
                         Inspect
                       </button>
 
-                      {o.status === "approved" && (
+                      {designId(o) && <Link className="btn-secondary" href={`/admin/designs?id=${designId(o)}`}>Track design</Link>}
+                      {!designId(o) && o.status === "approved" && (
                         <button
                           disabled={isUpdating}
                           onClick={() => handleStatusChange(o.id, "in_production")}
@@ -485,7 +488,7 @@ export default function AdminOrdersPage() {
                         </button>
                       )}
 
-                      {o.status === "in_production" && (
+                      {!designId(o) && o.status === "in_production" && (
                         <button
                           disabled={isUpdating}
                           onClick={() => handleStatusChange(o.id, "ready")}
@@ -496,7 +499,7 @@ export default function AdminOrdersPage() {
                         </button>
                       )}
 
-                      {o.status === "ready" && (
+                      {!designId(o) && o.status === "ready" && (
                         <button
                           disabled={isUpdating}
                           onClick={() => handleStatusChange(o.id, "completed")}
@@ -577,7 +580,8 @@ export default function AdminOrdersPage() {
                             </span>
 
                             {/* Valid Next Transition Controls */}
-                            {o.status === "approved" && (
+                            {designId(o) && <Link className="text-xs underline" href={`/admin/designs?id=${designId(o)}`}>Track design</Link>}
+                            {!designId(o) && o.status === "approved" && (
                               <button
                                 disabled={isUpdating}
                                 onClick={() => handleStatusChange(o.id, "in_production")}
@@ -589,7 +593,7 @@ export default function AdminOrdersPage() {
                               </button>
                             )}
 
-                            {o.status === "in_production" && (
+                            {!designId(o) && o.status === "in_production" && (
                               <button
                                 disabled={isUpdating}
                                 onClick={() => handleStatusChange(o.id, "ready")}
@@ -601,7 +605,7 @@ export default function AdminOrdersPage() {
                               </button>
                             )}
 
-                            {o.status === "ready" && (
+                            {!designId(o) && o.status === "ready" && (
                               <button
                                 disabled={isUpdating}
                                 onClick={() => handleStatusChange(o.id, "completed")}
@@ -682,7 +686,7 @@ export default function AdminOrdersPage() {
               </button>
             </div>
 
-            {selectedOrder.status === "approved" && (
+            {!designId(selectedOrder) && selectedOrder.status === "approved" && (
               <div className="p-3 bg-emerald-50/70 border border-emerald-200/80 rounded-2xl flex items-center justify-between gap-3 mb-4">
                 <div>
                   <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider block">Recommended Next Action</span>
@@ -691,7 +695,6 @@ export default function AdminOrdersPage() {
                 <button
                   onClick={async () => {
                     await handleStatusChange(selectedOrder.id, "in_production");
-                    setSelectedOrder((prev) => prev ? { ...prev, status: "in_production" } : null);
                   }}
                   disabled={updatingStatusId === selectedOrder.id}
                   className="btn-primary py-2 px-4 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
@@ -702,7 +705,7 @@ export default function AdminOrdersPage() {
               </div>
             )}
 
-            {selectedOrder.status === "in_production" && (
+            {!designId(selectedOrder) && selectedOrder.status === "in_production" && (
               <div className="p-3 bg-indigo-50/70 border border-indigo-200/80 rounded-2xl flex items-center justify-between gap-3 mb-4">
                 <div>
                   <span className="text-[10px] font-bold text-indigo-800 uppercase tracking-wider block">Recommended Next Action</span>
@@ -711,7 +714,6 @@ export default function AdminOrdersPage() {
                 <button
                   onClick={async () => {
                     await handleStatusChange(selectedOrder.id, "ready");
-                    setSelectedOrder((prev) => prev ? { ...prev, status: "ready" } : null);
                   }}
                   disabled={updatingStatusId === selectedOrder.id}
                   className="btn-primary py-2 px-4 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
@@ -722,7 +724,7 @@ export default function AdminOrdersPage() {
               </div>
             )}
 
-            {selectedOrder.status === "ready" && (
+            {!designId(selectedOrder) && selectedOrder.status === "ready" && (
               <div className="p-3 bg-emerald-50/70 border border-emerald-200/80 rounded-2xl flex items-center justify-between gap-3 mb-4">
                 <div>
                   <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider block">Recommended Next Action</span>
@@ -731,7 +733,6 @@ export default function AdminOrdersPage() {
                 <button
                   onClick={async () => {
                     await handleStatusChange(selectedOrder.id, "completed");
-                    setSelectedOrder((prev) => prev ? { ...prev, status: "completed" } : null);
                   }}
                   disabled={updatingStatusId === selectedOrder.id}
                   className="btn-primary py-2 px-4 text-xs font-bold flex items-center gap-1.5 cursor-pointer"

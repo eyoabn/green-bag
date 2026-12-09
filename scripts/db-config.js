@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { Client, Pool } = require('pg');
+const { postgresOptions } = require('../src/config/postgres-tls.cjs');
 
 function getDirectUrl() {
   if (process.env.DIRECT_URL) return process.env.DIRECT_URL;
@@ -30,15 +31,13 @@ function getDirectUrl() {
 
 function createClient() {
   return new Client({
-    connectionString: getDirectUrl(),
-    ssl: { rejectUnauthorized: false },
+    ...postgresOptions(getDirectUrl()),
   });
 }
 
 function createPool(options = {}) {
   return new Pool({
-    connectionString: getDirectUrl(),
-    ssl: { rejectUnauthorized: false },
+    ...postgresOptions(getDirectUrl()),
     ...options,
   });
 }
@@ -48,4 +47,3 @@ module.exports = {
   createClient,
   createPool,
 };
-

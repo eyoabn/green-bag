@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/utils/db";
+import { catalogProduct } from "@/utils/catalogProduct";
 import { createClient } from "@/utils/supabase/server";
 import { isValidUUID } from "@/utils/validation";
 
@@ -37,7 +38,7 @@ export async function GET(
 
     const res = await pool.query(
       `
-      SELECT id, name, description, price, images, image_urls, category, stock_quantity, is_available, is_featured, is_client_work, created_at, updated_at
+      SELECT *
       FROM public.products
       WHERE id = $1 AND is_deleted IS NOT TRUE ${admin ? "" : "AND is_available = true"}
       LIMIT 1
@@ -51,16 +52,12 @@ export async function GET(
       return NextResponse.json({ error: "Product not found" }, { status: 404 });
     }
 
-    const imgList = (product.images && product.images.length > 0) ? product.images : (product.image_urls || []);
-    const normalized = {
-      ...product,
-      price: Number(product.price),
-      images: imgList.length > 0 ? imgList : ["/images/photo_6_2026-09-05_00-36-03.jpg"],
-      image_urls: imgList.length > 0 ? imgList : ["/images/photo_6_2026-09-05_00-36-03.jpg"],
-    };
-
-    return NextResponse.json({ success: true, product: normalized });
+    return NextResponse.json({ success: true, product: catalogProduct(product) });
   } catch (err: any) {
+    const { id } = await params;
+    const sb = await createClient();
+    const { data: product, error } = await sb.from("products").select("*").eq("id", id).eq("is_available", true).or("is_deleted.is.null,is_deleted.eq.false").maybeSingle();
+    if (!error) return product ? NextResponse.json({ success: true, product:catalogProduct(product) }) : NextResponse.json({error:"Product not found"},{status:404});
     console.error("Fetch product error:", err);
     return NextResponse.json({ error: "Failed to fetch product" }, { status: 500 });
   }

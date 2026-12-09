@@ -56,7 +56,7 @@ export type WorkflowValidationResult<T = Record<string, unknown>> =
 
 export const ORDER_VALID_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
   pending_payment: ["pending_verification", "cancelled"],
-  pending_verification: ["approved", "in_production", "rejected", "cancelled"],
+  pending_verification: ["approved", "rejected", "cancelled"],
   rejected: ["pending_verification", "cancelled"],
   approved: ["in_production", "cancelled"],
   in_production: ["ready", "cancelled"],
@@ -116,10 +116,10 @@ export const STAGE_TO_ORDER_STATUS: Record<string, OrderStatus> = {
 
 export const STAGE_DEFAULT_NOTES: Record<string, string> = {
   payment_verified: "Deposit screenshot verified. Pre-press files sent to flexographic platemaker.",
-  plate_engraving: "Laser plate engraving in progress. Ink pigments calibrated to your brand.",
+  plate_engraving: "The factory is preparing tooling and print files for the approved structure.",
   printing_and_cutting:
     "Production started: High-speed flexographic printing and rotary die-cutting underway.",
-  assembly_and_qc: "Handle attachment, gusset gluing, and quality inspection in progress.",
+  assembly_and_qc: "The batch is being assembled and inspected against the approved specification.",
   ready_for_delivery:
     "Production finished! Packaging bundled and ready. Please choose pickup or delivery.",
   delivered: "Consignment successfully delivered and completed.",
@@ -325,7 +325,7 @@ export function validateOrderTransition(params: {
     };
   }
 
-  if (to === "in_production" && from !== "approved" && from !== "pending_verification") {
+  if (to === "in_production" && from !== "approved") {
     return {
       ok: false,
       status: 400,
@@ -364,7 +364,20 @@ export function validateDesignTransition(params: {
   const mapped = mapLegacyDesignState(params.design, params.linkedOrderStatus);
   const quotedPrice = Number(params.design.quoted_price);
 
+  if (payload.expected_date && (typeof payload.expected_date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(payload.expected_date) || !Number.isFinite(Date.parse(payload.expected_date)) || new Date(payload.expected_date).toISOString().slice(0,10) !== payload.expected_date)) return {ok:false,status:400,error:"Enter a valid expected date (YYYY-MM-DD)."};
+
   if (role === "admin") {
+    if (action === "update_tracking") {
+      if (!mapped.paymentVerified || mapped.status!=="accepted" || mapped.productionStage==="delivered") return {ok:false,status:409,error:"Only an active production run can receive a station update."};
+      if (![payload.location,payload.note,payload.expected_date].some(v=>typeof v==="string"&&v.trim())) return {ok:false,status:400,error:"Enter a station, expected date, or progress note."};
+      return {ok:true,data:{mapped}};
+    }
+    if (action === "verify_balance" || action === "reject_balance") {
+      if (!mapped.paymentVerified || mapped.specs.balance_receipt?.status !== "pending") return {ok:false,status:409,error:"No balance receipt is awaiting review."};
+      const reason = String(payload.reason || "").trim();
+      if (action === "reject_balance" && !reason) return {ok:false,status:400,error:"Enter the reason for rejecting the receipt."};
+      return {ok:true,data:{mapped,cleanReason:reason.slice(0,500)}};
+    }
     if (action === "accept_and_quote") {
       if (!["new", "reviewing", "quoted"].includes(mapped.status)) {
         return {
@@ -378,6 +391,7 @@ export function validateDesignTransition(params: {
         return { ok: false, status: 400, error: "Quoted price must be a positive number in ETB." };
       }
       const deposit = Number(payload.deposit_amount);
+      if ([p,deposit].some(n=> Number.isFinite(n) && Math.abs(n*100-Math.round(n*100)) > .00001)) return {ok:false,status:400,error:"ETB amounts can have at most two decimal places."};
       if (!Number.isFinite(deposit) || deposit <= 0 || deposit > p) {
         return {
           ok: false,
@@ -393,6 +407,7 @@ export function validateDesignTransition(params: {
           error: "Expected production time is required when accepting a design.",
         };
       }
+      if (!String(payload.location || "").trim() || !payload.expected_date) return {ok:false,status:400,error:"Enter the starting factory station and target completion date for the customer."};
       return { ok: true, data: { mapped } };
     }
 
@@ -460,6 +475,7 @@ export function validateDesignTransition(params: {
       if (mapped.productionStage === targetStage) {
         return { ok: false, status: 409, error: `Design is already at stage '${targetStage}'.` };
       }
+      if (targetStage === "delivered" && !mapped.specs.delivery_preference) return {ok:false,status:409,error:"The customer must choose pickup or delivery before closing the job."};
       if (mapped.productionStage === "delivered") {
         return { ok: false, status: 409, error: "Delivered designs cannot be moved to another stage." };
       }
@@ -529,13 +545,14 @@ export function validateDesignTransition(params: {
       if (params.design.linked_order_id) {
         return { ok: false, status: 409, error: "An order has already been created for this design." };
       }
-      if (!["quoted", "accepted"].includes(mapped.status)) {
+      if (mapped.status !== "accepted") {
         return { ok: false, status: 400, error: `Cannot create order from status '${mapped.status}'.` };
       }
       return { ok: true, data: { mapped } };
     }
 
     if (action === "admin_note_update") {
+      if (payload.quoted_price !== undefined || (payload.status !== undefined && !(payload.status === "reviewing" && ["new","reviewing"].includes(mapped.status)))) return {ok:false,status:400,error:"Use the design review decision to issue a quote or decline a request."};
       if (payload.status !== undefined) {
         const validStatuses = ["new", "reviewing", "quoted", "accepted", "declined"];
         if (!validStatuses.includes(payload.status)) {
@@ -567,6 +584,11 @@ export function validateDesignTransition(params: {
   }
 
   if (role === "customer") {
+    if (action === "submit_balance") {
+      if (!mapped.paymentVerified || mapped.specs.balance_receipt?.status === "pending" || mapped.specs.balance_receipt?.status === "verified") return {ok:false,status:409,error:"A balance receipt cannot be submitted in this state."};
+      return {ok:true,data:{mapped}};
+    }
+    if (["submit_payment","accept_and_submit_payment"].includes(action) && mapped.paymentSubmitted && !mapped.paymentRejected) return {ok:false,status:409,error:"A receipt has already been submitted for this order."};
     if (
       [
         "accept_and_quote",

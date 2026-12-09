@@ -2,6 +2,8 @@
 
 import { useState, useEffect, Suspense, useMemo } from "react";
 import Link from "next/link";
+import BoxPreview from "@/components/BoxPreview";
+import PaperBagPreview from "@/components/PaperBagPreview";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useLanguage } from "@/context/LanguageContext";
 import {
@@ -11,6 +13,7 @@ import {
   CORRUGATED_CLOSURE_TYPES,
   SAFETY_BOX_CAPACITIES,
   SAFETY_BOX_QUANTITIES,
+  normalizeProductType,
   type ProductType,
 } from "@/utils/productTypes";
 import { 
@@ -465,6 +468,10 @@ function DesignSubmissionForm() {
   const dimensionsParam = searchParams.get("dimensions");
   const handleParam = searchParams.get("handle");
   const resubmitId = searchParams.get("resubmit");
+  const requestedType = searchParams.get("type");
+  const requestedQty = Math.min(50000, Math.max(0, Math.floor(Number(searchParams.get("quantity")) || 0)));
+  const draftKey = `greenwork:brief:${[requestedType,presetParam,requestedQty].join(":")}`;
+  const [draftReady, setDraftReady] = useState(false);
 
   // Form State
   const [title, setTitle] = useState(presetParam ? `Custom Run — ${presetParam}` : "");
@@ -475,8 +482,8 @@ function DesignSubmissionForm() {
   const [customGusset, setCustomGusset] = useState(10);
 
   const [quantity, setQuantity] = useState("1,000 pcs");
-  const [isCustomQuantity, setIsCustomQuantity] = useState(false);
-  const [customQuantityNum, setCustomQuantityNum] = useState(1000);
+  const [isCustomQuantity, setIsCustomQuantity] = useState(Number.isInteger(requestedQty) && requestedQty > 0);
+  const [customQuantityNum, setCustomQuantityNum] = useState(requestedQty > 0 ? requestedQty : 1000);
 
   const [gsm, setGsm] = useState<number>(gsmParam ? parseInt(gsmParam, 10) || 220 : 220);
   const [handleType, setHandleType] = useState<string>(handleParam || "Twisted Kraft Cord");
@@ -496,6 +503,7 @@ function DesignSubmissionForm() {
   const activeColors = useMemo(() => studioConfig.paper_colors.filter((c) => c.enabled !== false), [studioConfig.paper_colors]);
   const activeQuantities = useMemo(() => studioConfig.quantity_tiers.filter((q) => q.enabled !== false), [studioConfig.quantity_tiers]);
   const activeTurnarounds = useMemo(() => studioConfig.turnaround_options.filter((t) => t.enabled !== false), [studioConfig.turnaround_options]);
+  const size = isCustomSize ? {width:customWidth,height:customHeight,gusset:customGusset} : activePresets.find(p=>p.id===selectedSizePreset) || activePresets[0] || studioConfig.presets[0];
 
   // Fetch admin configured pricing matrix and studio options
   useEffect(() => {
@@ -533,14 +541,17 @@ function DesignSubmissionForm() {
   const [logoPlacement, setLogoPlacement] = useState<"center" | "upper" | "lower">("center");
 
   // Product Type & Type-Specific State (Phase 6)
-  const [productType, setProductType] = useState<ProductType>("paper_bag");
-  const [boxLengthMm, setBoxLengthMm] = useState(320);
-  const [boxWidthMm, setBoxWidthMm] = useState(240);
-  const [boxHeightMm, setBoxHeightMm] = useState(120);
-  const [fluteGrade, setFluteGrade] = useState<string>("B");
-  const [closureType, setClosureType] = useState<string>("Self-locking");
-  const [safetyCapacity, setSafetyCapacity] = useState<string>("5L");
-  const [safetyQuantity, setSafetyQuantity] = useState<number>(500);
+  const [productType, setProductType] = useState<ProductType>(normalizeProductType(requestedType));
+  const isBag = productType === "paper_bag";
+  const isSafety = productType === "safety_box";
+  const dimension = (key:string, fallback:number) => Math.min(3000,Math.max(30,Math.round(Number(searchParams.get(key)) || fallback)));
+  const [boxLengthMm, setBoxLengthMm] = useState(()=>dimension("length_mm",320));
+  const [boxWidthMm, setBoxWidthMm] = useState(()=>dimension("width_mm",240));
+  const [boxHeightMm, setBoxHeightMm] = useState(()=>dimension("height_mm",120));
+  const [fluteGrade, setFluteGrade] = useState<string>(CORRUGATED_FLUTE_GRADES.find(v=>v===searchParams.get("flute_grade")) || "B");
+  const [closureType, setClosureType] = useState<string>(CORRUGATED_CLOSURE_TYPES.find(v=>v===searchParams.get("closure_type")) || "Self-locking");
+  const [safetyCapacity, setSafetyCapacity] = useState<string>(SAFETY_BOX_CAPACITIES.find(v=>v===searchParams.get("capacity")) || "5L");
+  const [safetyQuantity, setSafetyQuantity] = useState<number>(SAFETY_BOX_QUANTITIES.find(q => q === requestedQty) ?? 500);
 
   // Existing paths & denial reason when editing/resubmitting a declined design
   const [existingDielinePath, setExistingDielinePath] = useState<string | null>(null);
@@ -573,9 +584,34 @@ function DesignSubmissionForm() {
 
     // Restore draft from localStorage
     try {
-      const savedDraft = localStorage.getItem("greenwork_design_draft");
-      if (savedDraft && !presetParam) {
+      localStorage.removeItem("greenwork_design_draft");
+      const savedDraft = sessionStorage.getItem(draftKey);
+      if (savedDraft && !resubmitId) {
         const draft = JSON.parse(savedDraft);
+        setProductType(normalizeProductType(draft.productType || requestedType));
+        if (draft.boxLengthMm) setBoxLengthMm(draft.boxLengthMm);
+        if (draft.boxWidthMm) setBoxWidthMm(draft.boxWidthMm);
+        if (draft.boxHeightMm) setBoxHeightMm(draft.boxHeightMm);
+        if (draft.fluteGrade) setFluteGrade(draft.fluteGrade);
+        if (draft.closureType) setClosureType(draft.closureType);
+        if (draft.safetyCapacity) setSafetyCapacity(draft.safetyCapacity);
+        if (draft.safetyQuantity) setSafetyQuantity(draft.safetyQuantity);
+        if (draft.paperColor) setPaperColor(draft.paperColor);
+        if (draft.selectedSizePreset) setSelectedSizePreset(draft.selectedSizePreset);
+        if (draft.customWidth) setCustomWidth(draft.customWidth);
+        if (draft.customHeight) setCustomHeight(draft.customHeight);
+        if (draft.customGusset) setCustomGusset(draft.customGusset);
+        setIsCustomSize(Boolean(draft.isCustomSize));
+        if (draft.customQuantityNum) setCustomQuantityNum(draft.customQuantityNum);
+        setIsCustomQuantity(Boolean(draft.isCustomQuantity));
+        if (draft.urgency) setUrgency(draft.urgency);
+        if (draft.studioMode) setStudioMode(draft.studioMode);
+        if (draft.frontSubtext) setFrontSubtext(draft.frontSubtext);
+        if (draft.sideText) setSideText(draft.sideText);
+        if (draft.inkColor) setInkColor(draft.inkColor);
+        if (draft.logoPlacement) setLogoPlacement(draft.logoPlacement);
+        if (typeof draft.hasBottomCard === "boolean") setHasBottomCard(draft.hasBottomCard);
+        if (typeof draft.hasFoodLining === "boolean") setHasFoodLining(draft.hasFoodLining);
         if (draft.title) setTitle(draft.title);
         if (draft.customerName) setCustomerName(draft.customerName);
         if (draft.contactPhone) setContactPhone(draft.contactPhone);
@@ -588,7 +624,8 @@ function DesignSubmissionForm() {
         if (draft.notes) setNotes(draft.notes);
       }
     } catch {}
-  }, [presetParam]);
+    setDraftReady(true);
+  }, [draftKey, requestedType, resubmitId]);
 
   // If URL dimensions provided, match or set custom
   useEffect(() => {
@@ -634,6 +671,9 @@ function DesignSubmissionForm() {
         if (sp.height_mm) setBoxHeightMm(Number(sp.height_mm) || 120);
         if (sp.capacity) setSafetyCapacity(sp.capacity);
         if (sp.fixed_quantity) setSafetyQuantity(Number(sp.fixed_quantity) || 500);
+        if (sp.size_config) {
+          setIsCustomSize(true);setCustomWidth(sp.size_config.width);setCustomHeight(sp.size_config.height);setCustomGusset(sp.size_config.gusset);
+        }
         if (des.description) setNotes(des.description);
         if (des.gsm) setGsm(Number(des.gsm) || 220);
         if (des.handle_type) setHandleType(des.handle_type);
@@ -646,7 +686,7 @@ function DesignSubmissionForm() {
             setIsCustomQuantity(false);
           } else {
             const num = parseInt(String(des.quantity).replace(/[^\d]/g, ""), 10);
-            if (num >= 250) {
+            if (num >= 1) {
               setIsCustomQuantity(true);
               setCustomQuantityNum(num);
             }
@@ -687,9 +727,12 @@ function DesignSubmissionForm() {
 
   // Save draft whenever key fields change (skip overwriting draft during resubmit load)
   useEffect(() => {
-    if (resubmitId) return;
+    if (resubmitId || !draftReady || submittedId) return;
     try {
-      localStorage.setItem("greenwork_design_draft", JSON.stringify({
+      sessionStorage.setItem(draftKey, JSON.stringify({
+        productType, boxLengthMm, boxWidthMm, boxHeightMm, fluteGrade, closureType, safetyCapacity, safetyQuantity,
+        isCustomQuantity, customQuantityNum, selectedSizePreset, isCustomSize, customWidth, customHeight, customGusset,
+        studioMode, urgency, frontSubtext, sideText, inkColor, logoPlacement, hasBottomCard, hasFoodLining,
         title,
         customerName,
         contactPhone,
@@ -703,23 +746,26 @@ function DesignSubmissionForm() {
         paperColor,
       }));
     } catch {}
-  }, [resubmitId, title, customerName, contactPhone, deliveryAddress, companyBrand, quantity, gsm, handleType, printFinish, notes, paperColor]);
+  }, [resubmitId, draftReady, submittedId, draftKey, productType, boxLengthMm, boxWidthMm, boxHeightMm, fluteGrade, closureType, safetyCapacity, safetyQuantity, isCustomQuantity, customQuantityNum, selectedSizePreset, isCustomSize, customWidth, customHeight, customGusset, studioMode, urgency, frontSubtext, sideText, inkColor, logoPlacement, hasBottomCard, hasFoodLining, title, customerName, contactPhone, deliveryAddress, companyBrand, quantity, gsm, handleType, printFinish, notes, paperColor]);
 
   // Dimensions formatted
   const activeDimensions = useMemo(() => {
+    if (productType === "safety_box") return `${safetyCapacity} sharps safety box`;
+    if (productType === "corrugated_box") return `${boxLengthMm} × ${boxWidthMm} × ${boxHeightMm} mm · ${fluteGrade} flute`;
     if (isCustomSize) {
       return `Custom: ${customWidth}cm W × ${customHeight}cm H + ${customGusset}cm Gusset`;
     }
     const preset = activePresets.find((p) => p.id === selectedSizePreset) || activePresets[0] || studioConfig.presets[0];
     return `${preset.name} (${preset.width}cm × ${preset.height}cm + ${preset.gusset}cm)`;
-  }, [isCustomSize, selectedSizePreset, customWidth, customHeight, customGusset, activePresets, studioConfig.presets]);
+  }, [productType, safetyCapacity, boxLengthMm, boxWidthMm, boxHeightMm, fluteGrade, isCustomSize, selectedSizePreset, customWidth, customHeight, customGusset, activePresets, studioConfig.presets]);
 
   // Effective count for calculation
   const effectiveCount = useMemo(() => {
-    if (isCustomQuantity) return Math.max(250, customQuantityNum);
+    if (isSafety) return safetyQuantity;
+    if (isCustomQuantity) return Math.max(1, customQuantityNum || 1);
     const q = activeQuantities.find((opt) => opt.value === quantity);
     return q ? q.count : 1000;
-  }, [isCustomQuantity, customQuantityNum, quantity, activeQuantities]);
+  }, [isSafety, safetyQuantity, isCustomQuantity, customQuantityNum, quantity, activeQuantities]);
 
   // Dynamic price calculation
   const { unitPriceEstimate, totalPriceEstimate } = useMemo(() => {
@@ -742,7 +788,7 @@ function DesignSubmissionForm() {
 
     // Quantity multiplier from active tiers or fallback scale
     let multiplier = 1.0;
-    const matchedTier = activeQuantities.find((opt) => opt.value === quantity || opt.count === effectiveCount);
+    const matchedTier = activeQuantities.find((opt) => opt.count === effectiveCount);
     if (matchedTier) {
       multiplier = matchedTier.unitMultiplier;
     } else if (effectiveCount < 1000) {
@@ -771,7 +817,7 @@ function DesignSubmissionForm() {
   const [copiedSpec, setCopiedSpec] = useState(false);
 
   const handleCopySpec = () => {
-    const specText = `Arenguade Bespoke Packaging Specification
+    const specText = !isBag ? `Green Packaging Ethiopia — ${PRODUCT_TYPE_LABELS[productType].en}\n${title}\n${activeDimensions}\n${isSafety ? "Standard warning print" : closureType}\n${effectiveCount} units · ${urgency}\nPrice: factory review required` : `Green Packaging Ethiopia — Packaging Specification
 ===================================================
 Project / Brand: ${title.trim() || "Custom Paper Packaging"}
 Dimensions: ${activeDimensions}
@@ -783,7 +829,7 @@ Turnaround: ${urgency}
 Batch Quantity: ${effectiveCount.toLocaleString()} units
 Unit Price (Est.): ~${unitPriceEstimate.toFixed(2)} ETB / bag
 Total Batch Investment (Est.): ${totalPriceEstimate.toLocaleString()} ETB
-Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
+Manufactured by: Green Packaging Ethiopia`;
 
     navigator.clipboard.writeText(specText);
     setCopiedSpec(true);
@@ -839,7 +885,7 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
     e.preventDefault();
 
     if (!currentUser) {
-      router.push("/login?returnTo=/design-submission");
+      router.push(`/login?returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}`);
       return;
     }
 
@@ -926,9 +972,9 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
         filePath: uploadedFilePath,
         quantity: effectiveQuantityStr,
         dimensions: effectiveDimensionsStr,
-        gsm,
-        handleType,
-        printFinish,
+        gsm: isBag ? gsm : undefined,
+        handleType: isBag ? handleType : "Not applicable",
+        printFinish: isBag ? printFinish : isSafety ? "Standard warning print" : "Carton print subject to review",
         urgency,
         description: notes.trim() || `Custom manufacturing configuration for ${title}.`,
         specsJson: {
@@ -952,11 +998,11 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
                 fixed_quantity: safetyQuantity,
               }
             : {}),
-          paperColor,
+          ...(isBag ? { paperColor, size_config:{width:size.width,height:size.height,gusset:size.gusset},
           paperColorHex: selectedPaperMeta?.bgHex,
           paperBorderHex: selectedPaperMeta?.borderHex,
           hasBottomCard,
-          hasFoodLining,
+          hasFoodLining } : {}),
           artworkMode: isSafety
             ? "need-draft"
             : studioMode === "ready_upload" || Boolean(uploadedDielinePath || uploadedRefPath || uploadedLogoPath)
@@ -966,7 +1012,7 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
           logo_file_path: uploadedLogoPath,
           reference_image_path: uploadedRefPath,
           dieline_file_path: uploadedDielinePath,
-          design_parts: {
+          ...(isBag ? { design_parts: {
             paperColor,
             paperColorHex: selectedPaperMeta?.bgHex,
             paperBorderHex: selectedPaperMeta?.borderHex,
@@ -982,7 +1028,7 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
           },
           unitPriceEstimate,
           totalPriceEstimate,
-          estimatedCurrency: "ETB",
+          estimatedCurrency: "ETB" } : { pricing_mode: "factory_quote" }),
           submittedAt: new Date().toISOString(),
         },
       };
@@ -1000,7 +1046,7 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
 
       // Clear draft on successful submission
       try {
-        localStorage.removeItem("greenwork_design_draft");
+        sessionStorage.removeItem(draftKey);
       } catch {}
 
       setSubmittedId(data.design?.id || "submitted");
@@ -1042,27 +1088,27 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
           <div className="p-4 bg-[#FAF7F2] rounded-2xl border border-stone-200 text-left mb-6 text-xs space-y-2">
             <div className="flex justify-between">
               <span className="text-stone-500">Order Quantity:</span>
-              <span className="font-bold text-stone-900">{isCustomQuantity ? `${effectiveCount.toLocaleString()} pcs` : quantity}</span>
+               <span className="font-bold text-stone-900">{effectiveCount.toLocaleString()} pcs</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-stone-500">Bag Format & Size:</span>
+               <span className="text-stone-500">{PRODUCT_TYPE_LABELS[productType].en}:</span>
               <span className="font-semibold text-stone-900 truncate max-w-[220px]">{activeDimensions}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-stone-500">Paper Grade:</span>
-              <span className="font-semibold text-stone-900">{gsm} GSM • {paperColor}</span>
+               <span className="text-stone-500">Specification:</span>
+               <span className="font-semibold text-stone-900">{isBag ? `${gsm} GSM • ${paperColor}` : isSafety ? "Standard warning print" : closureType}</span>
             </div>
-            <div className="flex justify-between">
-              <span className="text-stone-500">Handle Construction:</span>
+             {isBag && <><div className="flex justify-between">
+               <span className="text-stone-500">Handle Construction:</span>
               <span className="font-semibold text-stone-900">{handleType}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-stone-500">Print Technique:</span>
-              <span className="font-semibold text-stone-900">{printFinish}</span>
-            </div>
+               <span className="font-semibold text-stone-900">{printFinish}</span>
+             </div></>}
             <div className="flex justify-between pt-2 border-t border-stone-200">
               <span className="text-stone-500 font-bold">Estimated Total:</span>
-              <span className="font-bold text-[#8C4B31] text-sm font-mono">{totalPriceEstimate.toLocaleString()} ETB</span>
+               <span className="font-bold text-[#8C4B31] text-sm font-mono">{isBag ? `${totalPriceEstimate.toLocaleString()} ETB` : "Awaiting factory quote"}</span>
             </div>
           </div>
 
@@ -1087,6 +1133,8 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
   }
 
   const selectedColorMeta = activeColors.find((c) => c.id === paperColor) || activeColors[0] || studioConfig.paper_colors[0];
+  const boxPreview = !isBag && <BoxPreview type={productType} length={boxLengthMm} width={boxWidthMm} height={boxHeightMm} flute={fluteGrade} closure={closureType} capacity={safetyCapacity} quantity={`${effectiveCount.toLocaleString()} units`} brand={companyBrand || title}/>;
+  const bagPreview = isBag && <PaperBagPreview {...size} gsm={gsm} color={selectedColorMeta.bgHex} handle={handleType} brand={companyBrand || title} logo={logoPreview || filePreview} subtitle={frontSubtext} placement={logoPlacement} ink={selectedColorMeta.textClass?.includes("white") ? "#fff" : "#382d21"}/>;
 
   return (
     <div className="min-h-screen pt-24 pb-32 md:pb-24 bg-[#F9F6F0]">
@@ -1160,7 +1208,8 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
         )}
 
         {/* B2B Manufacturing Journey Stepper Guide */}
-        <div className="bg-white rounded-3xl p-6 sm:p-7 border border-stone-200/90 shadow-sm mb-8 space-y-4">
+        <fieldset className="mb-5"><legend className="mb-2 text-xs font-bold uppercase tracking-wider text-[#1E3B2E]">{isAm ? "የምርት አይነት" : "Choose your packaging"}</legend><div className="grid gap-2 sm:grid-cols-3">{PRODUCT_TYPES.map((pt,i)=><button key={pt} type="button" aria-pressed={productType===pt} onClick={()=>setProductType(pt)} className={`flex items-center gap-3 rounded-2xl border px-4 py-3 text-left ${productType===pt ? "border-[#1E3B2E] bg-[#1E3B2E] text-white" : "border-[#d9d2c7] bg-white text-stone-800"}`}><span aria-hidden className="font-mono text-xs opacity-70">0{i+1}</span><strong>{PRODUCT_TYPE_LABELS[pt][isAm ? "am" : "en"]}</strong>{productType===pt && <Check size={16} className="ml-auto"/>}</button>)}</div></fieldset>
+        <details className="bg-white rounded-2xl p-4 border border-stone-200 mb-5 space-y-4"><summary className="cursor-pointer font-bold text-sm text-[#1E3B2E]">From design review to delivery · How your order works</summary>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-stone-100 pb-3">
             <div>
               <span className="text-[10px] font-bold uppercase tracking-wider text-[#8C4B31] block">
@@ -1221,10 +1270,10 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
               </p>
             </div>
           </div>
-        </div>
+        </details>
 
         {/* Two Design Submission Options */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
+        {!isSafety && <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
           <button
             type="button"
             onClick={() => {
@@ -1245,7 +1294,7 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
             <div>
               <div className="flex items-center gap-2">
                 <span className="font-serif text-lg font-bold text-stone-900">
-                  Option 1: Design Bag Online
+                  {isBag ? "Design a paper bag" : "Configure a corrugated carton"}
                 </span>
                 {studioMode === "visual_builder" && (
                   <span className="bg-[#1E3B2E] text-white text-[10px] font-bold px-2 py-0.5 rounded-full">
@@ -1254,7 +1303,7 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
                 )}
               </div>
               <p className="text-xs text-stone-500 mt-1 leading-relaxed">
-                Design right here in your browser! Pick bag size, paper color, handle style, enter your brand title, and visually preview your bag in real-time.
+                Choose the structure and review your packaging proof before sending it to the factory.
               </p>
             </div>
           </button>
@@ -1292,35 +1341,15 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
               </p>
             </div>
           </button>
-        </div>
+        </div>}
 
-        <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        {!currentUser && <p className="mb-4 rounded-xl bg-white p-3 text-xs text-stone-700"><Link className="font-bold text-[#1E3B2E] underline" href={`/login?returnTo=${encodeURIComponent(`/design-submission?${searchParams}`)}`}>Sign in before attaching artwork.</Link> Your specifications are saved in this tab; files must be selected after sign-in.</p>}
+        <form id="factory-design-brief" onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           
           {/* Left Column: Interactive Options Picker (7 Cols) */}
           <div className="lg:col-span-7 space-y-8">
             {/* 0. Product Type Selector (Paper Bags, Corrugated Boxes, Safety Boxes) */}
-            <div className="bg-white rounded-3xl p-6 sm:p-7 border border-[#d9d2c7] shadow-sm space-y-4">
-              <label className="block text-xs font-bold uppercase tracking-wider text-[#1E3B2E]">
-                {isAm ? "0. የምርት አይነት ይምረጡ *" : "0. Select Product Type *"}
-              </label>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                {PRODUCT_TYPES.map((pt) => (
-                  <button
-                    key={pt}
-                    type="button"
-                    onClick={() => setProductType(pt)}
-                    className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
-                      productType === pt
-                        ? "bg-[#1E3B2E] text-white border-[#1E3B2E] shadow-sm"
-                        : "bg-[#FAF7F2] text-stone-800 border-[#d9d2c7] hover:border-[#8C4B31]"
-                    }`}
-                  >
-                    <span className="font-bold text-xs block">
-                      {isAm ? PRODUCT_TYPE_LABELS[pt].am : PRODUCT_TYPE_LABELS[pt].en}
-                    </span>
-                  </button>
-                ))}
-              </div>
+            {!isBag && <div className="bg-white rounded-3xl p-4 border border-[#d9d2c7] shadow-sm space-y-4">
 
               {productType === "corrugated_box" && (
                 <div className="p-4 rounded-2xl bg-[#FAF7F2] border border-[#d9d2c7] space-y-3 text-xs">
@@ -1435,9 +1464,10 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
                   </p>
                 </div>
               )}
-            </div>
+            </div>}
             
             {/* 1. Project Title */}
+            <div className="lg:hidden">{isBag ? bagPreview : boxPreview}</div>
             <div className="bg-white rounded-3xl p-6 sm:p-7 border border-stone-200/90 shadow-sm space-y-3">
               <label className="block text-xs font-bold uppercase tracking-wider text-stone-900">
                 1. Project / Brand Title *
@@ -1456,7 +1486,7 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
             </div>
 
             {/* If in Ready Upload Mode, showcase file uploader right up front */}
-            {studioMode === "ready_upload" && (
+            {!isSafety && studioMode === "ready_upload" && (
               <div className="bg-white rounded-3xl p-6 sm:p-7 border-2 border-[#8C4B31]/30 shadow-sm space-y-4 animate-in fade-in">
                 <div>
                   <h3 className="text-xs font-bold uppercase tracking-wider text-[#8C4B31] flex items-center gap-1.5">
@@ -1503,6 +1533,7 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
             )}
 
             {/* 2. Order Quantity ("How much they want") */}
+            {!isSafety && <>
             <div className="bg-white rounded-3xl p-6 sm:p-7 border border-stone-200/90 shadow-sm space-y-4">
               <div className="flex items-center justify-between">
                 <div>
@@ -1561,15 +1592,15 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
                   </div>
                   <input
                     type="range"
-                    min={250}
+                     min={1}
                     max={50000}
-                    step={250}
+                     step={1}
                     value={customQuantityNum}
                     onChange={(e) => setCustomQuantityNum(parseInt(e.target.value, 10))}
                     className="w-full accent-[#1E3B2E] cursor-pointer"
                   />
                   <div className="flex justify-between text-[10px] text-stone-500">
-                    <span>Min: 250 pcs</span>
+                     <span>Min: 1 unit requested</span>
                     <span>10,000 pcs</span>
                     <span>Max: 50,000 pcs</span>
                   </div>
@@ -1578,6 +1609,8 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
             </div>
 
             {/* 3. Size & Dimensions ("The size they want") */}
+            </>}
+            {isBag && <>
             <div className="bg-white rounded-3xl p-6 sm:p-7 border border-stone-200/90 shadow-sm space-y-4">
               <div className="flex items-center justify-between">
                 <div>
@@ -1824,6 +1857,7 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
             </div>
 
             {/* 8. Turnaround Urgency (Admin Controlled) */}
+            </>}
             <div className="bg-white rounded-3xl p-6 sm:p-7 border border-stone-200/90 shadow-sm space-y-4">
               <div className="flex items-center justify-between">
                 <div>
@@ -1874,6 +1908,7 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
             </div>
 
             {/* 9. Brand Logo, Reference Picture, Bag Print Copy & Artwork */}
+            {isBag && <>
             <div className="bg-white rounded-3xl p-6 sm:p-7 border border-stone-200/90 shadow-sm space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
@@ -2121,6 +2156,8 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
             </div>
 
             {/* 10. Customer Contact Person & Delivery Address */}
+            </>}
+            {!isBag && <label className="block rounded-2xl bg-white p-5 text-sm font-bold">Factory notes<textarea className="form-input mt-2" value={notes} onChange={e=>setNotes(e.target.value)} maxLength={4000} placeholder="Packing requirements, intended use, or delivery questions"/></label>}
             <div className="bg-white rounded-3xl p-6 sm:p-7 border border-stone-200/90 shadow-sm space-y-4">
               <div>
                 <h3 className="text-xs font-bold uppercase tracking-wider text-stone-900 flex items-center gap-2">
@@ -2195,12 +2232,12 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
           </div>
 
           {/* Right Column: Live Bag Mockup & Dynamic Quotation Sticky (5 Cols) */}
-          <div className="lg:col-span-5 sticky top-28 space-y-6">
+          <div className="lg:col-span-5 lg:sticky lg:top-28 space-y-6">
             
             {/* Live Interactive Mockup Card */}
             <div className="bg-white rounded-3xl p-6 sm:p-7 border border-stone-200 shadow-md space-y-5">
               {/* MODE 1: Live Interactive Mockup Visualizer (Option 1: Design Online ONLY) */}
-              {studioMode === "visual_builder" ? (
+              {!isBag ? <div className="hidden lg:block">{boxPreview}</div> : studioMode === "visual_builder" ? (
                 <>
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold uppercase tracking-wider text-[#8C4B31] flex items-center gap-1.5">
@@ -2213,6 +2250,8 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
                   </div>
 
                   {/* Mockup Canvas */}
+                  <div className="hidden lg:block">{bagPreview}</div>
+                  <details><summary className="cursor-pointer text-xs font-bold text-[#1E3B2E]">Inspect flat artwork proof</summary>
                   <div className="relative w-full h-96 rounded-2xl bg-gradient-to-b from-stone-100 to-stone-200/70 border border-stone-200/80 flex flex-col items-center justify-center p-6 overflow-hidden shadow-inner">
                     
                     {/* Background Shadow */}
@@ -2302,10 +2341,10 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
                       <span className="truncate max-w-[120px]">{selectedColorMeta.name}</span>
                       <span className="truncate max-w-[140px]">{handleType.split(" ")[0]}</span>
                     </div>
-                  </div>
-                </>
-              ) : (
-                /* MODE 2: CAD Vector Preflight Inspection (NO Live Bag Visualizer in Option 2) */
+                   </div></details>
+                 </>
+               ) : (
+                 /* MODE 2: CAD Vector Preflight Inspection */
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold uppercase tracking-wider text-[#8C4B31] flex items-center gap-1.5">
@@ -2323,7 +2362,7 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
                         Direct Prepress Dieline Inspection
                       </h4>
                       <p className="text-xs text-stone-500 mt-1 leading-relaxed">
-                        Your vector CAD files (.AI, .PDF, .CDR, .EPS, .SVG) are verified directly by our packaging engineering desk at the Addis Ababa plant.
+                        Send a PDF, PNG, JPEG or WebP for the factory to review.
                       </p>
                     </div>
 
@@ -2382,6 +2421,7 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
 
               {/* Dynamic Quotation Card */}
               <div className="p-5 bg-[#FAF7F2] rounded-2xl border border-stone-200/90 space-y-3">
+                {isBag ? <>
                 <div className="flex items-baseline justify-between">
                   <span className="text-xs font-bold uppercase tracking-wider text-stone-700">Estimated Unit Cost:</span>
                   <span className="font-mono text-xl font-bold text-[#8C4B31]">
@@ -2397,8 +2437,9 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
                 </div>
                 
                 <p className="text-[10px] text-stone-500 leading-snug">
-                  * Dynamic estimation for {effectiveCount.toLocaleString()} pcs based on chosen GSM, handles, and print technique. Binding formal proof confirmed upon submission.
-                </p>
+                   * Dynamic estimation for {effectiveCount.toLocaleString()} pcs based on chosen GSM, handles, and print technique. Binding formal proof confirmed upon submission.
+                 </p>
+                </> : <div><strong className="text-[#1E3B2E]">Factory quote required</strong><p className="mt-1 text-xs">{effectiveCount.toLocaleString()} units · {activeDimensions}. The owner will confirm the price, lead time and payment instructions after review.</p></div>}
 
                 <button
                   type="button"
@@ -2467,14 +2508,14 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
         <div className="flex flex-col">
           <span className="text-[9px] text-stone-500 font-bold uppercase tracking-wider">Estimated Quote</span>
           <span className="text-base font-serif font-bold text-[#8C4B31] leading-tight">
-            {totalPriceEstimate.toLocaleString()} ETB
+            {isBag ? `${totalPriceEstimate.toLocaleString()} ETB` : "Factory quote"}
           </span>
           <span className="text-[9px] text-stone-400">{effectiveCount.toLocaleString()} pcs · Direct Factory Tier</span>
         </div>
         <button
           type="button"
           onClick={() => {
-            const form = document.querySelector("form");
+             const form = document.querySelector<HTMLFormElement>("#factory-design-brief");
             if (form) form.requestSubmit();
           }}
           disabled={isSubmitting || !title.trim()}
@@ -2500,6 +2541,11 @@ Manufactured by: Ethiopia Arenguade Paper Product PLC (Addis Ababa Plant)`;
   );
 }
 
+function RoutedDesignForm() {
+  const query=useSearchParams();
+  return <DesignSubmissionForm key={query.toString()}/>;
+}
+
 export default function DesignSubmissionPage() {
   return (
     <Suspense
@@ -2512,7 +2558,7 @@ export default function DesignSubmissionPage() {
         </div>
       }
     >
-      <DesignSubmissionForm />
+      <RoutedDesignForm />
     </Suspense>
   );
 }

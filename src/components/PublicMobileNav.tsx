@@ -23,6 +23,7 @@ export default function PublicMobileNav() {
     pathname.startsWith("/dashboard") ||
     pathname.startsWith("/profile") ||
     pathname === "/checkout" ||
+    pathname === "/design-submission" ||
     (pathname.startsWith("/products/") && pathname !== "/products");
 
   if (shouldHide) {
@@ -89,4 +90,3 @@ export default function PublicMobileNav() {
   </div>
   );
 }
-

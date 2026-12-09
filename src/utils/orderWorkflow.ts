@@ -1,8 +1,10 @@
 import { pool } from "@/utils/db";
+import { designIntake } from "@/utils/designIntake";
+import { persistMessages } from "@/utils/workflowMessages";
+import type { PoolClient } from "pg";
 import { isValidUUID, isValidStoragePathForUser } from "@/utils/validation";
 import {
   buildStageHistoryEntry,
-  mapLegacyDesignState,
   STAGE_DEFAULT_NOTES,
   STAGE_TO_ORDER_STATUS,
   validateDesignPaymentPayload,
@@ -45,13 +47,33 @@ export interface DesignTransitionResult {
   auditMetadata: Record<string, any>;
 }
 
-async function generateOrderNumber(client: any): Promise<string> {
+export async function submitDesign(actorId: string, payload: Record<string, unknown>) {
+  let brief;
+  try { brief=designIntake(payload,actorId); } catch(e) { throw new WorkflowError(400,(e as Error).message); }
+  const client=await pool.connect();
   try {
+    await client.query("BEGIN");
+    const stamp=buildStageHistoryEntry({stage:"new",fromStatus:null,toStatus:"new",changedBy:actorId,note:"Design submitted for factory review."});
+    const {rows:[design]}=await client.query(`INSERT INTO public.designs(submitted_by,title,product_type,file_path,description,quantity,dimensions,gsm,handle_type,print_finish,urgency,specs_json,status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'new') RETURNING *`,[actorId,brief.title,brief.product_type,brief.file_path,brief.description,brief.quantity,brief.dimensions,brief.gsm,brief.handle_type,brief.print_finish,brief.urgency,JSON.stringify({...brief.specs_json,stage_history:[stamp]})]);
+    await persistMessages(client,[{target:"admins",title:"New design to review",body:`${brief.title} · ${brief.quantity}`,link:`/admin/designs?id=${design.id}`}]);
+    await client.query("COMMIT");
+    return design;
+  } catch(e) {await client.query("ROLLBACK");throw e;} finally {client.release();}
+}
+
+async function generateOrderNumber(client: any): Promise<string> {
     const { rows } = await client.query("SELECT nextval('order_number_seq') as seq");
     return `ARN-${new Date().getFullYear()}-${String(rows[0]?.seq).padStart(4, "0")}`;
-  } catch {
-    return `ARN-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`;
-  }
+}
+
+async function requireReceipt(client: PoolClient, path: string) {
+  const r = await client.query("SELECT 1 FROM storage.objects WHERE bucket_id='payment-proofs' AND name=$1",[path]);
+  if (!r.rowCount) throw new WorkflowError(400,"Attach an uploaded receipt before verifying this payment.");
+}
+
+async function recordPayment(client: PoolClient, orderId: string, kind: string, amount: number, bankId: string, ref: string | null, path: string, actor: string) {
+  await requireReceipt(client,path);
+  await client.query(`INSERT INTO public.product_payments(order_id,kind,amount,bank_account_id,payment_reference,proof_path,verified_by) VALUES($1,$2,$3,$4,$5,$6,$7)`,[orderId,kind,amount,bankId,ref,path,actor]);
 }
 
 export async function isProofPathReused(
@@ -70,6 +92,8 @@ export async function isProofPathReused(
     UNION ALL
     SELECT 1 FROM public.designs
       WHERE specs_json->>'payment_proof_url' = $1 AND ($3::uuid IS NULL OR id <> $3::uuid)
+    UNION ALL SELECT 1 FROM public.designs WHERE specs_json->'balance_receipt'->>'path'=$1 AND specs_json->'balance_receipt'->>'status' <> 'rejected'
+    UNION ALL SELECT 1 FROM public.product_payments WHERE proof_path=$1
     LIMIT 1
     `,
     [proofPath, excludeOrderId, excludeDesignId]
@@ -100,6 +124,8 @@ export async function isBankReferenceUsed(
       WHERE specs_json->>'bank_account_id' = $1::text
         AND lower(btrim(COALESCE(NULLIF(specs_json->>'payment_ref', ''), NULLIF(specs_json->>'qr_code_ref', '')))) = $2
         AND ($4::uuid IS NULL OR id <> $4::uuid)
+    UNION ALL SELECT 1 FROM public.product_payments WHERE bank_account_id=$1::uuid AND lower(btrim(payment_reference))=$2
+    UNION ALL SELECT 1 FROM public.designs WHERE specs_json->'balance_receipt'->>'bank_id'=$1::text AND lower(btrim(specs_json->'balance_receipt'->>'ref'))=$2 AND specs_json->'balance_receipt'->>'status' <> 'rejected'
     LIMIT 1
     `,
     [bankAccountId, normalizedRef, excludeOrderId, excludeDesignId]
@@ -121,10 +147,21 @@ export async function executeOrderTransition(params: {
   status?: string;
   rejectionReason?: string | null;
   paymentProofPath?: string | null;
+  expectedProofPath?: string;
   note?: string | null;
 }): Promise<OrderTransitionResult> {
   const { orderId, actorId, actorRole, actorName, action, status, rejectionReason, paymentProofPath, note } = params;
   const cleanNote = typeof note === "string" ? note.trim().slice(0, 500) : "";
+
+  const linked = await pool.query("SELECT id,submitted_by FROM public.designs WHERE linked_order_id=$1", [orderId]);
+  if (linked.rows.length) {
+    const d = linked.rows[0];
+    if (actorRole !== "admin" && d.submitted_by !== actorId) throw new WorkflowError(403,"Access denied.");
+    const decision = action === "approve" || status === "approved" ? "verify_payment" : action === "reject" || status === "rejected" ? "reject_payment" : null;
+    if (actorRole !== "admin" || !decision) throw new WorkflowError(409,"Open the linked design to submit a receipt or manage its production stages.");
+    const result = await executeDesignTransition({designId:d.id,actorId,actorRole,actorName,action:decision,payload:{reason:rejectionReason,expectedProofPath:params.expectedProofPath}});
+    return {order:result.order,syncedDesignId:d.id,fromStatus:"pending_verification",toStatus:result.order.status,rejectionReason:result.order.rejection_reason,notifications:[]};
+  }
 
   const client = await pool.connect();
   try {
@@ -144,6 +181,7 @@ export async function executeOrderTransition(params: {
     }
 
     const oldStatus = String(order.status);
+    if (params.expectedProofPath && order.payment_proof_path!==params.expectedProofPath) throw new WorkflowError(409,"Receipt changed. Refresh before deciding.");
     let targetStatus = status || "";
     if (action === "approve") targetStatus = "approved";
     else if (action === "reject") targetStatus = "rejected";
@@ -178,6 +216,7 @@ export async function executeOrderTransition(params: {
       if (await isProofPathReused(client, cleanProofPath, { excludeOrderId: orderId })) {
         throw new WorkflowError(400, "Invalid or already-claimed payment proof path.");
       }
+      await requireReceipt(client,cleanProofPath);
     }
 
     let updatedOrder: any;
@@ -264,80 +303,6 @@ export async function executeOrderTransition(params: {
       [orderId, oldStatus, resolvedTarget, actorId, historyNote]
     );
 
-    // Sync any linked custom design row so /admin/payments, /admin/orders, and /admin/designs never diverge
-    let syncedDesignId: string | null = null;
-    const designRes = await client.query(
-      "SELECT id, status, specs_json, submitted_by, created_at FROM public.designs WHERE linked_order_id = $1 FOR UPDATE",
-      [orderId]
-    );
-    if (designRes.rows.length > 0) {
-      const designRow = designRes.rows[0];
-      syncedDesignId = designRow.id;
-      const mapped = mapLegacyDesignState(designRow, oldStatus);
-      const nextSpecs: Record<string, any> = { ...mapped.specs };
-      let nextStage = mapped.productionStage;
-
-      if (action === "upload_proof" && cleanProofPath) {
-        nextSpecs.payment_submitted = true;
-        nextSpecs.payment_rejected = false;
-        nextSpecs.payment_rejection_reason = null;
-        nextSpecs.payment_proof_url = cleanProofPath;
-        nextSpecs.payment_submitted_at = new Date().toISOString();
-        nextSpecs.production_stage = "payment_submitted";
-        nextSpecs.workflow_stage = "payment_submitted";
-        nextStage = "payment_submitted";
-      } else if (resolvedTarget === "approved") {
-        nextSpecs.payment_verified = true;
-        nextSpecs.payment_rejected = false;
-        nextSpecs.payment_rejection_reason = null;
-        nextSpecs.payment_verified_at = new Date().toISOString();
-        nextSpecs.production_stage = "payment_verified";
-        nextSpecs.workflow_stage = "in_production";
-        nextStage = "payment_verified";
-      } else if (resolvedTarget === "rejected") {
-        nextSpecs.payment_verified = false;
-        nextSpecs.payment_submitted = false;
-        nextSpecs.payment_rejected = true;
-        nextSpecs.payment_rejection_reason = cleanRejectionReason;
-        nextSpecs.production_stage = "quote_accepted";
-        nextSpecs.workflow_stage = "payment_rejected";
-        nextStage = "quote_accepted";
-      } else if (resolvedTarget === "in_production") {
-        nextSpecs.payment_verified = true;
-        nextSpecs.payment_rejected = false;
-        nextSpecs.production_stage = "printing_and_cutting";
-        nextSpecs.workflow_stage = "in_production";
-        nextStage = "printing_and_cutting";
-      } else if (resolvedTarget === "ready") {
-        nextSpecs.production_stage = "ready_for_delivery";
-        nextSpecs.workflow_stage = "finished";
-        nextSpecs.finished_at = nextSpecs.finished_at || new Date().toISOString();
-        nextStage = "ready_for_delivery";
-      } else if (resolvedTarget === "completed" || resolvedTarget === "delivered") {
-        nextSpecs.production_stage = "delivered";
-        nextSpecs.workflow_stage = "delivered";
-        nextStage = "delivered";
-      }
-
-      nextSpecs.stage_history = [
-        ...mapped.stageHistory,
-        buildStageHistoryEntry({
-          stage: nextStage,
-          fromStatus: oldStatus,
-          toStatus: resolvedTarget,
-          changedBy: actorId,
-          note: historyNote,
-        }),
-      ];
-
-      await client.query(
-        "UPDATE public.designs SET specs_json = $1, updated_at = NOW() WHERE id = $2",
-        [JSON.stringify(nextSpecs), designRow.id]
-      );
-    }
-
-    await client.query("COMMIT");
-
     const notifications: PendingNotification[] = [];
     if (action === "upload_proof") {
       notifications.push({
@@ -361,9 +326,12 @@ export async function executeOrderTransition(params: {
       });
     }
 
+    if (resolvedTarget === "approved") await recordPayment(client,orderId,"full",Number(order.total_price),order.bank_account_id,order.payment_reference || null,order.payment_proof_path,actorId);
+    await persistMessages(client,notifications);
+    await client.query("COMMIT");
     return {
       order: updatedOrder,
-      syncedDesignId,
+      syncedDesignId:null,
       fromStatus: oldStatus,
       toStatus: resolvedTarget,
       rejectionReason: cleanRejectionReason,
@@ -414,6 +382,7 @@ export async function executeDesignTransition(params: {
     if (actorRole !== "admin" && existing.submitted_by !== actorId) {
       throw new WorkflowError(403, "Access denied.");
     }
+    if (payload.expectedUpdatedAt && new Date(payload.expectedUpdatedAt).getTime() !== new Date(existing.updated_at).getTime()) throw new WorkflowError(409,"The factory record changed. Refresh and review the latest details.");
 
     let linkedOrder: any = null;
     if (existing.linked_order_id) {
@@ -437,6 +406,7 @@ export async function executeDesignTransition(params: {
 
     const { mapped, cleanReason, targetStage } = validation.data;
     const currentSpecs = mapped.specs;
+    if(payload.expectedProofPath && payload.expectedProofPath !== (action.endsWith("_balance") ? currentSpecs.balance_receipt?.path : linkedOrder?.payment_proof_path)) throw new WorkflowError(409,"Receipt changed. Refresh and review the current file.");
     const nowIso = new Date().toISOString();
     const notifications: PendingNotification[] = [];
     const updates: Record<string, any> = { updated_at: nowIso };
@@ -483,13 +453,10 @@ export async function executeDesignTransition(params: {
       const { rows: activeBanks } = await client.query(
         "SELECT id, bank_name, account_name, account_number, instructions FROM public.bank_accounts WHERE is_active = true ORDER BY bank_name ASC"
       );
-      let designatedBank: any = null;
-      if (payload.bank_account_id && isValidUUID(payload.bank_account_id)) {
-        designatedBank = activeBanks.find((b: any) => b.id === payload.bank_account_id) || null;
-      }
-      if (!designatedBank && activeBanks.length > 0) {
-        designatedBank = activeBanks[0];
-      }
+      if (!activeBanks.length) throw new WorkflowError(409,"Add an active company payment account before accepting a design.");
+      if (!isValidUUID(payload.bank_account_id)) throw new WorkflowError(400,"Choose an active company bank account for the quote.");
+      const designatedBank = activeBanks.find(b=>b.id === payload.bank_account_id);
+      if(!designatedBank) throw new WorkflowError(409,"The selected account is no longer active.");
 
       nextSpecs = {
         ...nextSpecs,
@@ -499,6 +466,8 @@ export async function executeDesignTransition(params: {
         accepted_by_admin_at: nowIso,
         deposit_amount: deposit,
         expected_production_time: expectedProductionTime,
+        initial_station: String(payload.location || "Factory prepress").trim().slice(0,200),
+        expected_date: payload.expected_date || null,
         designated_bank: designatedBank,
         designated_bank_account_id: designatedBank?.id || null,
         available_banks: activeBanks,
@@ -511,18 +480,11 @@ export async function executeDesignTransition(params: {
       );
       updates.specs_json = JSON.stringify(nextSpecs);
 
-      const accountSummary =
-        activeBanks.length > 0
-          ? activeBanks.map((b: any) => `${b.bank_name}: ${b.account_number} (${b.account_name})`).join(" | ")
-          : designatedBank
-          ? `${designatedBank.bank_name}: ${designatedBank.account_number}`
-          : "official company accounts shown on your portal";
-
       notifications.push({
         target: "user",
         userId: existing.submitted_by,
         title: "Design Approved! Review Quote & Deposit Terms",
-        body: `We can manufacture "${existing.title}"! Total: ${p.toLocaleString()} ETB • Deposit: ${deposit.toLocaleString()} ETB • Production Time: ${expectedProductionTime}. Accounts: ${accountSummary}.`,
+        body: `Approved: ${existing.title}. Total ${p.toLocaleString()} ETB; deposit ${deposit.toLocaleString()} ETB; lead time ${expectedProductionTime}. Open your design for the current bank details and receipt upload.`,
         link: `/dashboard/designs?id=${designId}`,
       });
     } else if (action === "decline_design") {
@@ -546,73 +508,14 @@ export async function executeDesignTransition(params: {
         link: `/dashboard/designs?id=${designId}`,
       });
     } else if (action === "resubmit") {
-      if (payload.title !== undefined && String(payload.title).trim()) {
-        updates.title = String(payload.title).trim().slice(0, 200);
-      }
-      if (payload.description !== undefined) {
-        updates.description = String(payload.description).slice(0, 4000);
-      }
-      if (payload.quantity !== undefined) {
-        updates.quantity = String(payload.quantity).slice(0, 100);
-      }
-      if (payload.dimensions !== undefined) {
-        updates.dimensions = String(payload.dimensions).slice(0, 200);
-      }
-      if (payload.gsm !== undefined) {
-        const parsedGsm = Number(payload.gsm);
-        if (!Number.isFinite(parsedGsm) || parsedGsm < 30 || parsedGsm > 1500) {
-          throw new WorkflowError(400, "Invalid GSM paper weight value.");
-        }
-        updates.gsm = parsedGsm;
-      }
-      if (payload.handleType !== undefined) {
-        updates.handle_type = String(payload.handleType).slice(0, 100);
-      }
-      if (payload.printFinish !== undefined) {
-        updates.print_finish = String(payload.printFinish).slice(0, 100);
-      }
-      if (payload.urgency !== undefined) {
-        updates.urgency = String(payload.urgency).slice(0, 100);
-      }
-      if (payload.filePath !== undefined) {
-        const fp = String(payload.filePath).trim() || "spec-draft-pending-artwork";
-        if (!isValidStoragePathForUser(fp, actorId, actorRole, { allowDraftSentinel: true })) {
-          throw new WorkflowError(400, "Invalid design file path.");
-        }
-        updates.file_path = fp;
-      }
-
+      let brief;
+      try { brief=designIntake(payload,actorId); } catch(e) { throw new WorkflowError(400,(e as Error).message); }
       updates.status = "new";
       updates.quoted_price = null;
       updates.admin_reply = "";
-      if (payload.specsJson && typeof payload.specsJson === "object" && !Array.isArray(payload.specsJson)) {
-        const protectedKeys = new Set([
-          "payment_verified",
-          "payment_verified_at",
-          "payment_rejected",
-          "payment_rejection_reason",
-          "accepted_by_admin",
-          "accepted_by_admin_at",
-          "deposit_amount",
-          "expected_production_time",
-          "designated_bank",
-          "designated_bank_account_id",
-          "available_banks",
-          "production_stage",
-          "workflow_stage",
-          "stage_history",
-          "finished_at",
-          "payment_submitted",
-          "payment_submitted_at",
-        ]);
-        for (const [k, v] of Object.entries(payload.specsJson)) {
-          if (!protectedKeys.has(k)) {
-            nextSpecs[k] = v;
-          }
-        }
-      }
+      Object.assign(updates,brief);
       nextSpecs = {
-        ...nextSpecs,
+        ...brief.specs_json,
         workflow_stage: "new",
         production_stage: "new",
         declined_by_admin: false,
@@ -641,9 +544,10 @@ export async function executeDesignTransition(params: {
 
       if (!existing.linked_order_id) {
         const { rows: bankRows } = await client.query(
-          "SELECT id FROM public.bank_accounts WHERE is_active = true LIMIT 1"
+          "SELECT id FROM public.bank_accounts WHERE is_active = true ORDER BY (id=$1::uuid) DESC,bank_name LIMIT 1",[currentSpecs.designated_bank_account_id || null]
         );
         const bankId = bankRows[0]?.id || null;
+        if(!bankId) throw new WorkflowError(409,"No active payment account. Please contact the factory.");
         const orderNumber = await generateOrderNumber(client);
         const { rows: orderRows } = await client.query(
           `INSERT INTO public.orders (order_number, buyer_id, total_price, bank_account_id, delivery_address, phone, notes, status)
@@ -706,6 +610,7 @@ export async function executeDesignTransition(params: {
       if (!isValidStoragePathForUser(proofPath, actorId, actorRole, { allowQrRef: false })) {
         throw new WorkflowError(400, "Invalid payment screenshot path.");
       }
+      await requireReceipt(client,proofPath);
       if (await isProofPathReused(client, proofPath, { excludeDesignId: designId, excludeOrderId: existing.linked_order_id })) {
         throw new WorkflowError(400, "Invalid or already-claimed payment proof path.");
       }
@@ -729,6 +634,8 @@ export async function executeDesignTransition(params: {
         );
         effectiveBankId = bankRows[0]?.id || null;
       }
+      if(!effectiveBankId || !(await client.query("SELECT id FROM public.bank_accounts WHERE id=$1 AND is_active FOR SHARE",[effectiveBankId])).rowCount) throw new WorkflowError(409,"Select an active company payment account.");
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[`${effectiveBankId}:${refStr.trim().toLowerCase()}`]);
 
       if (
         await isBankReferenceUsed(client, effectiveBankId, refStr, {
@@ -829,10 +736,14 @@ export async function executeDesignTransition(params: {
       notifications.push({
         target: "admins",
         title: "Payment Screenshot Submitted for Custom Design!",
-        body: `Customer ${actorName || actorEmail} uploaded payment proof (${existing.quoted_price} ETB) for "${existing.title}". Verify to start production.`,
+        body: `Receipt for ${currentSpecs.deposit_amount || existing.quoted_price} ETB submitted for "${existing.title}". Verify to start production.`,
         link: `/admin/designs?id=${designId}`,
       });
     } else if (action === "verify_payment") {
+      if(!linkedOrder || linkedOrder.status !== "pending_verification" || !linkedOrder.payment_proof_path) throw new WorkflowError(409,"No order receipt is awaiting verification.");
+      const amount = Number(currentSpecs.deposit_amount || existing.quoted_price);
+      await recordPayment(client,linkedOrder.id,"deposit",amount,linkedOrder.bank_account_id,linkedOrder.payment_reference,linkedOrder.payment_proof_path,actorId);
+      const station=String(currentSpecs.initial_station || "Factory prepress");
       nextSpecs = {
         ...nextSpecs,
         payment_verified: true,
@@ -841,14 +752,14 @@ export async function executeDesignTransition(params: {
         payment_verified_at: nowIso,
         production_stage: "plate_engraving",
         workflow_stage: "in_production",
-        current_location: "Addis Ababa Plant",
+        current_location: station,
       };
       pushHistory(
         "plate_engraving",
         mapped.productionStage,
         "plate_engraving",
-        "Admin approved payment screenshot and started Plate Engraving.",
-        { location: "Addis Ababa Plant" }
+        `Factory verified ${amount.toLocaleString()} ETB and released the job to production.`,
+        { location: station, expectedDate: currentSpecs.expected_date }
       );
       updates.specs_json = JSON.stringify(nextSpecs);
 
@@ -870,7 +781,7 @@ export async function executeDesignTransition(params: {
         target: "user",
         userId: existing.submitted_by,
         title: "Payment Approved — Production Started!",
-        body: `Your payment screenshot for "${existing.title}" has been approved! Your custom packaging is now in active production at our Addis Ababa plant.`,
+        body: `${amount.toLocaleString()} ETB verified for "${existing.title}". Production started at ${station}.`,
         link: `/dashboard/designs?id=${designId}`,
       });
     } else if (action === "reject_payment") {
@@ -912,6 +823,40 @@ export async function executeDesignTransition(params: {
         body: `Your payment screenshot for "${existing.title}" could not be approved (${cleanReason}). Please open your design portal and upload a clear receipt.`,
         link: `/dashboard/designs?id=${designId}`,
       });
+    } else if (["submit_balance","verify_balance","reject_balance"].includes(action)) {
+      if(!linkedOrder) throw new WorkflowError(409,"No linked order.");
+      const {rows:[cash]}=await client.query("SELECT COALESCE(SUM(amount),0) AS received FROM public.product_payments WHERE order_id=$1",[linkedOrder.id]);
+      const remaining=Math.round((Number(linkedOrder.total_price)-Number(cash.received))*100)/100;
+      if(remaining<=0 || Number(cash.received)<=0) throw new WorkflowError(409,"No recorded deposit with an outstanding balance. Contact the factory for reconciliation.");
+      if(action === "submit_balance") {
+        const check=validateDesignPaymentPayload(payload);
+        if(!check.ok) throw new WorkflowError(check.status,check.error);
+        const {proofPath,paymentRef}=check.data;
+        await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[`${payload.bank_account_id}:${paymentRef.trim().toLowerCase()}`]);
+        if(!isValidStoragePathForUser(proofPath,actorId,"customer")) throw new WorkflowError(400,"Invalid receipt path.");
+        await requireReceipt(client,proofPath);
+        const bank=await client.query("SELECT id FROM public.bank_accounts WHERE id=$1 AND is_active",[isValidUUID(payload.bank_account_id) ? payload.bank_account_id : null]);
+        if(!bank.rowCount) throw new WorkflowError(400,"Select an active bank.");
+        if(await isProofPathReused(client,proofPath) || await isBankReferenceUsed(client,payload.bank_account_id,paymentRef)) throw new WorkflowError(409,"Receipt or reference is already in use.");
+        nextSpecs.balance_receipt={status:"pending",amount:remaining,bank_id:payload.bank_account_id,ref:paymentRef,path:proofPath,submitted_at:nowIso};
+      } else {
+        const receipt=nextSpecs.balance_receipt;
+        if(action === "verify_balance") await recordPayment(client,linkedOrder.id,"balance",remaining,receipt.bank_id,receipt.ref,receipt.path,actorId);
+        nextSpecs.balance_receipt={...receipt,status:action === "verify_balance" ? "verified" : "rejected",reason:cleanReason || null,reviewed_at:nowIso};
+      }
+      const title = action === "submit_balance" ? "Balance receipt awaiting review" : action === "verify_balance" ? "Balance payment verified" : "Balance receipt rejected";
+      const detail=`${existing.title}: ${remaining.toLocaleString()} ETB. ${cleanReason || ""}`;
+      pushHistory(action,mapped.productionStage,action,detail);
+      updates.specs_json=JSON.stringify(nextSpecs);
+      notifications.push({target:action === "submit_balance" ? "admins" : "user",userId:existing.submitted_by,title,body:detail,link:`/${action === "submit_balance" ? "admin" : "dashboard"}/designs?id=${designId}`});
+    } else if (action === "update_tracking") {
+      const location=String(payload.location || currentSpecs.current_location || "").trim().slice(0,200);
+      const expectedDate=payload.expected_date || currentSpecs.expected_date;
+      const note=String(payload.note || "Factory updated the station or expected date.").trim().slice(0,500);
+      nextSpecs={...nextSpecs,current_location:location,expected_date:expectedDate,last_stage_update:nowIso};
+      pushHistory(mapped.productionStage,mapped.productionStage,mapped.productionStage,note,{location,expectedDate});
+      updates.specs_json=JSON.stringify(nextSpecs);
+      notifications.push({target:"user",userId:existing.submitted_by,title:`Factory update: ${existing.title}`,body:[note,location,expectedDate].filter(Boolean).join(" · "),link:`/dashboard/designs?id=${designId}`});
     } else if (action === "advance_stage" || action === "mark_finished" || action === "correct_stage") {
       const stage = targetStage!;
       const isCorrection = action === "correct_stage";
@@ -927,7 +872,8 @@ export async function executeDesignTransition(params: {
         ? `Correction: ${cleanReason}`
         : (typeof payload.note === "string" && payload.note.trim().slice(0, 500)) ||
           STAGE_DEFAULT_NOTES[stage] ||
-          `Manufacturing stage updated to ${stage}.`;
+           `Manufacturing stage updated to ${stage}.`;
+      if (stage === "ready_for_delivery" && !locationStr) throw new WorkflowError(400,"Enter the pickup or dispatch location before marking the batch ready.");
 
       nextSpecs = {
         ...nextSpecs,
@@ -941,7 +887,7 @@ export async function executeDesignTransition(params: {
         last_stage_update: nowIso,
         ...(locationStr ? { current_location: locationStr } : {}),
         ...(expectedDateStr ? { expected_date: expectedDateStr } : {}),
-        ...(stage === "ready_for_delivery" ? { finished_at: nowIso } : {}),
+        ...(stage === "ready_for_delivery" ? { finished_at: nowIso, pickup_location: locationStr } : {}),
       };
       pushHistory(stage, mapped.productionStage, stage, noteText, {
         location: locationStr,
@@ -987,12 +933,15 @@ export async function executeDesignTransition(params: {
       if (!delivery_option || !["pickup", "direct_delivery"].includes(delivery_option)) {
         throw new WorkflowError(400, "Delivery option is required ('pickup' or 'direct_delivery').");
       }
+      const address = delivery_option === "pickup" ? String(currentSpecs.pickup_location || currentSpecs.current_location || "Factory pickup · confirm collection point") : String(delivery_address || currentSpecs.deliveryAddress || "").trim();
+      const phone = String(delivery_phone || currentSpecs.contactPhone || "").trim().slice(0,30);
+      if (delivery_option === "direct_delivery" && (address.length<5 || phone.length<6)) throw new WorkflowError(400,"Enter a delivery address and receiving phone number.");
       nextSpecs = {
         ...nextSpecs,
         delivery_preference: {
           option: delivery_option,
-          address: String(delivery_address || currentSpecs.deliveryAddress || "Addis Ababa Plant Dispatch").slice(0, 500),
-          phone: String(delivery_phone || currentSpecs.contactPhone || "").slice(0, 30),
+          address: address.slice(0,500),
+          phone,
           notes: String(delivery_notes || "").slice(0, 1000),
           confirmed_at: nowIso,
         },
@@ -1011,11 +960,12 @@ export async function executeDesignTransition(params: {
         title: "Client Selected Delivery Option",
         body: `Client for "${existing.title}" confirmed: ${
           delivery_option === "pickup"
-            ? "Factory Pickup at Bole Showroom"
+            ? `Factory pickup at ${address}`
             : `Direct Van Delivery to ${String(delivery_address || currentSpecs.deliveryAddress || "").slice(0, 200)}`
         }.`,
         link: `/admin/designs?id=${designId}`,
       });
+      if(linkedOrder) await client.query("UPDATE public.orders SET delivery_address=$2,phone=$3,updated_at=now() WHERE id=$1",[linkedOrder.id,address.slice(0,500),phone]);
     } else if (action === "convert" || action === "create_order") {
       const { rows: bankRows } = await client.query(
         "SELECT id FROM public.bank_accounts WHERE is_active = true LIMIT 1"
@@ -1103,6 +1053,7 @@ export async function executeDesignTransition(params: {
       values
     );
 
+    await persistMessages(client,notifications);
     await client.query("COMMIT");
 
     return {

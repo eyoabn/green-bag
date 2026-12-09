@@ -2,10 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/utils/roles";
 import { createClient } from "@/utils/supabase/server";
 import { pool } from "@/utils/db";
-import { logAuditEvent } from "@/utils/audit";
-import { notifyAdmins, notifyUser } from "@/utils/notifications";
+import { updateOrder } from "@/utils/updateOrder";
 import { isValidUUID } from "@/utils/validation";
-import { executeOrderTransition, WorkflowError } from "@/utils/orderWorkflow";
 
 export async function GET(
   request: NextRequest,
@@ -83,57 +81,5 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  try {
-    const user = await requireUser();
-    const { id: orderId } = await params;
-
-    if (!isValidUUID(orderId)) {
-      return NextResponse.json({ error: "Invalid order ID format." }, { status: 400 });
-    }
-
-    const body = await request.json().catch(() => ({}));
-    const { action, status, rejectionReason, paymentProofPath, note } = body;
-
-    const result = await executeOrderTransition({
-      orderId,
-      actorId: user.id,
-      actorRole: user.role,
-      actorName: user.full_name,
-      action,
-      status,
-      rejectionReason,
-      paymentProofPath,
-      note,
-    });
-
-    for (const notif of result.notifications) {
-      if (notif.target === "admins") {
-        await notifyAdmins({ title: notif.title, body: notif.body, link: notif.link });
-      } else if (notif.userId) {
-        await notifyUser({ userId: notif.userId, title: notif.title, body: notif.body, link: notif.link });
-      }
-    }
-
-    await logAuditEvent({
-      actorId: user.id,
-      action: `ORDER_${result.toStatus.toUpperCase()}`,
-      entity: "orders",
-      entityId: orderId,
-      metadata: {
-        from: result.fromStatus,
-        to: result.toStatus,
-        rejectionReason: result.rejectionReason,
-        syncedDesignId: result.syncedDesignId,
-      },
-    });
-
-    return NextResponse.json({ success: true, order: result.order });
-  } catch (err: any) {
-    console.error("Update order detail error:", err);
-    const status = err instanceof WorkflowError ? err.status : err.status || 500;
-    return NextResponse.json(
-      { error: status < 500 ? err.message : "Failed to update order" },
-      { status }
-    );
-  }
+  return updateOrder((await params).id, await request.json().catch(()=>({})));
 }

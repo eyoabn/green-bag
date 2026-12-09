@@ -17,10 +17,14 @@ import {
 } from "lucide-react";
 import { DEFAULT_STUDIO_CONFIG } from "@/utils/designPricing";
 import { sanitizeHref } from "@/utils/validation";
+import BoxPreview from "@/components/BoxPreview";
+import PaperBagPreview from "@/components/PaperBagPreview";
+import { normalizeProductType, type ProductType } from "@/utils/productTypes";
 
 export interface DesignRecordForBlueprint {
   id: string;
   title: string;
+  product_type?: ProductType;
   file_path: string;
   description?: string;
   quantity?: string;
@@ -203,6 +207,13 @@ export default function BagDesignBlueprint({
     return design.description;
   }, [design.description, specs.notes]);
 
+  const type = normalizeProductType(design.product_type || specs.product_type);
+  if (type !== "paper_bag") return <div className="grid gap-4 md:grid-cols-2 items-start">
+    <BoxPreview type={type} length={specs.length_mm} width={specs.width_mm} height={specs.height_mm} flute={specs.flute_grade} closure={specs.closure_type} capacity={specs.capacity} brand={frontHeadline} quantity={design.quantity}/>
+    <div className="space-y-3 rounded-2xl border border-stone-200 p-4 text-sm"><h3 className="font-serif text-lg font-bold text-[#1E3B2E]">Factory specification</h3><p>{design.dimensions} · {design.quantity}</p><p>{design.urgency}</p>{plainNotes && <p>{plainNotes}</p>}
+      {type === "corrugated_box" && assetSlots.map(slot => signedUrls[slot.path] ? <a key={slot.path} className="block underline" href={signedUrls[slot.path]} target="_blank" rel="noreferrer">Open {slot.label}</a> : <p key={slot.path}>{slot.label}: {loadingUrls ? "Loading…" : "File unavailable"}</p>)}
+    </div></div>;
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
       {/* Left: Visual Bag Preview (4 Cols) */}
@@ -218,6 +229,8 @@ export default function BagDesignBlueprint({
         </div>
 
         {/* Visual Bag Simulation Canvas */}
+        <PaperBagPreview width={Number(specs.size_config?.width)||26} height={Number(specs.size_config?.height)||32} gusset={Number(specs.size_config?.gusset)||10} color={bgHex} handle={handleLabel} brand={frontHeadline} ink={inkHex} gsm={design.gsm} subtitle={frontSubtext} placement={logoPlacement} logo={logoPath && !isPdfPath(logoPath) ? logoSignedUrl : undefined}/>
+        <details><summary className="cursor-pointer text-xs font-bold">View flat artwork proof</summary>
         <div
           className={`relative w-full ${
             compact ? "h-64" : "h-80"
@@ -330,7 +343,7 @@ export default function BagDesignBlueprint({
             </span>
             <span className="truncate">{handleLabel}</span>
           </div>
-        </div>
+        </div></details>
       </div>
 
       {/* Right: All Design Parts & Attached Pictures/Files (7 Cols) */}

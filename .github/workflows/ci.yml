@@ -19,7 +19,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: 'npm'
 
       - name: Scan for committed secrets
@@ -37,6 +37,9 @@ jobs:
       - name: Type check
         run: npm run typecheck
 
+      - name: Product workflow (disposable PostgreSQL)
+        run: npm run test:products
+
       - name: Production build
         env:
           NEXT_PUBLIC_SUPABASE_URL: "https://placeholder-project.supabase.co"
@@ -45,3 +48,9 @@ jobs:
           LIVEKIT_API_SECRET: "placeholder-livekit-secret"
           ADMIN_SECURITY_KEYS: "test-admin-key"
         run: npm run build
+
+      - name: Install test browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Studio on phone and desktop
+        run: npm run test:product-ui

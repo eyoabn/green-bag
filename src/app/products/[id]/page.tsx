@@ -26,8 +26,12 @@ import {
 import { createClient } from "@/utils/supabase/client";
 import { useLanguage } from "@/context/LanguageContext";
 import { useCart } from "@/context/CartContext";
+import { normalizeProductType, studioLink, type ProductType } from "@/utils/productTypes";
+import BoxPreview from "@/components/BoxPreview";
 
 export interface ProductDetail {
+  product_type: ProductType;
+  specs: Record<string, string>;
   id: string;
   name: string;
   client?: string;
@@ -86,6 +90,8 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
         if (dbProduct) {
           const detail: ProductDetail = {
             id: dbProduct.id,
+            product_type: normalizeProductType(dbProduct.product_type),
+            specs: dbProduct.specs_json || {},
             name: dbProduct.name,
             client: dbProduct.client || "Ethiopian Enterprise Partner",
             category: dbProduct.category || "B2B Custom Packaging",
@@ -150,7 +156,7 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
     );
   }
 
-  const commissionUrl = `/design-submission?preset=${encodeURIComponent(product.name)}&gsm=${product.gsm || 220}&dimensions=${encodeURIComponent(product.dimensions || "")}&handle=${encodeURIComponent(product.handleType || "")}`;
+  const commissionUrl = studioLink(product) + (product.product_type === "paper_bag" ? `&gsm=${product.gsm || 220}&dimensions=${encodeURIComponent(product.dimensions || "")}&handle=${encodeURIComponent(product.handleType || "")}` : "");
 
   return (
     <div className="min-h-screen bg-[#F9F6F0] pt-20 sm:pt-24 pb-28 md:pb-20 overflow-x-hidden">
@@ -272,10 +278,10 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
                     <div className="flex items-center justify-between flex-wrap gap-2">
                       <div>
                         <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 block">
-                          Direct Factory Dispatch
+                          Catalog selection
                         </span>
                         <h3 className="font-serif text-lg font-bold text-stone-900">
-                          {lang === "am" ? "ቀጥታ ግዢ (ዝግጁ ክምችት)" : "Order Standard Packaging Stock"}
+                          {lang === "am" ? "የማሸጊያ ምርጫ" : "Save this format for a design request"}
                         </h3>
                       </div>
                       <span className="text-xs font-bold text-stone-600 bg-stone-100 px-3 py-1 rounded-full">
@@ -320,7 +326,9 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
                           addItem(
                             {
                               id: product.id,
-                              productId: product.id,
+                               productId: product.id,
+                               product_type: product.product_type,
+                               specs_json: product.specs,
                               name: product.name,
                               price: product.price,
                               image: product.image,
@@ -349,6 +357,7 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
               )}
 
               {/* Technical Engineering Specifications Grid */}
+              {product.product_type !== "paper_bag" ? <BoxPreview type={product.product_type} length={Number(product.specs.length_mm) || undefined} width={Number(product.specs.width_mm) || undefined} height={Number(product.specs.height_mm) || undefined} flute={product.specs.flute_grade} closure={product.specs.closure_type} capacity={product.specs.capacity} brand={product.name}/> : <>
               <div className="space-y-2">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-stone-700 flex items-center gap-1.5">
                   <Layers size={14} className="text-[#1E3B2E]" />
@@ -394,6 +403,7 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
               </div>
 
               {/* PRIMARY B2B ACTION: COMMISSION CUSTOM DESIGN */}
+              </>}
               <div className="p-6 rounded-3xl bg-[#1E3B2E] text-white space-y-4 shadow-md">
                 <div className="flex items-center gap-2">
                   <Sparkles size={18} className="text-[#E0B382]" />

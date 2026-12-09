@@ -129,6 +129,7 @@ export function setLocalUser(user: AppUser | null) {
     localStorage.removeItem("arenguade_user");
     localStorage.removeItem("arenguade_admin_authenticated");
     sessionStorage.removeItem("arenguade_admin_authenticated");
+    for (const key of Object.keys(sessionStorage)) if (key.startsWith("greenwork:brief:")) sessionStorage.removeItem(key);
   }
   window.dispatchEvent(new Event("arenguade_auth_change"));
 }

@@ -3,7 +3,6 @@ import { requireUser } from "@/utils/roles";
 import { createClient } from "@/utils/supabase/server";
 import { pool } from "@/utils/db";
 import { logAuditEvent } from "@/utils/audit";
-import { notifyAdmins, notifyUser } from "@/utils/notifications";
 import { isValidUUID } from "@/utils/validation";
 import { executeDesignTransition, WorkflowError } from "@/utils/orderWorkflow";
 
@@ -40,7 +39,7 @@ export async function GET(
     const { data: design, error } = await supabase
       .from("designs")
       .select(`
-        id, submitted_by, title, file_path, description, quantity, dimensions, gsm, handle_type, print_finish, urgency, specs_json, admin_reply, quoted_price, status, linked_order_id, created_at, updated_at,
+        id, submitted_by, product_type, title, file_path, description, quantity, dimensions, gsm, handle_type, print_finish, urgency, specs_json, admin_reply, quoted_price, status, linked_order_id, created_at, updated_at,
         profiles:submitted_by(id, full_name, email, phone)
       `)
       .eq("id", id)
@@ -104,14 +103,6 @@ export async function PATCH(
       action,
       payload: body,
     });
-
-    for (const notif of result.notifications) {
-      if (notif.target === "admins") {
-        await notifyAdmins({ title: notif.title, body: notif.body, link: notif.link });
-      } else if (notif.userId) {
-        await notifyUser({ userId: notif.userId, title: notif.title, body: notif.body, link: notif.link });
-      }
-    }
 
     await logAuditEvent({
       actorId: user.id,

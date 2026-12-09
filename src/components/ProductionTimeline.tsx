@@ -7,7 +7,7 @@ import type { StageHistoryEntry } from "@/utils/orderWorkflowRules";
 export const PRODUCTION_PIPELINE = [
   {
     id: "plate_engraving",
-    en: "Plate Engraving",
+      en: "Prepress & tooling",
     am: "የፕሌት ቅርጻቅርጽ",
   },
   {
@@ -88,6 +88,7 @@ export function ProductionTimeline({
 
   return (
     <div className="space-y-4 min-w-0">
+      <div className="flex flex-wrap gap-x-6 gap-y-1 rounded-xl bg-[#eff4ee] px-4 py-3 text-xs text-[#1E3B2E]"><span><strong>Last reported station:</strong> {currentLocation || "Awaiting factory update"}</span><span><strong>Target date:</strong> {expectedDate || "Awaiting factory update"}</span></div>
       {/* 5-Stage Done / Current / Upcoming Pipeline */}
       <div className="grid grid-cols-1 sm:grid-cols-5 gap-2.5">
         {PRODUCTION_PIPELINE.map((stage, idx) => {

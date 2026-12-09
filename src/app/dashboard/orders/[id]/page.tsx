@@ -164,16 +164,18 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     );
   }
 
-  const currentStepIdx = ORDER_STEPS.findIndex(s => s.key === order.status);
+  const customDesign = order.order_items?.find((i:{custom_design_id?:string})=>i.custom_design_id)?.custom_design_id;
+  const currentStepIdx = ORDER_STEPS.findIndex(s => s.key === (order.status === "delivered" ? "completed" : order.status));
   const isRejected = order.status === "rejected";
   const isCancelled = order.status === "cancelled";
-  const canCancel = ["pending_payment", "pending_verification"].includes(order.status);
-  const needsProof = ["pending_payment", "rejected"].includes(order.status);
+  const canCancel = !customDesign && ["pending_payment", "pending_verification"].includes(order.status);
+  const needsProof = !customDesign && ["pending_payment", "rejected"].includes(order.status);
 
   return (
     <div className="flex flex-col max-w-4xl mx-auto space-y-6 pb-12 w-full min-w-0 overflow-x-hidden">
       
       {/* Back button & Title */}
+      {customDesign && <Link className="btn-primary" href={`/dashboard/designs?id=${customDesign}`}>Open design · Payment details &amp; factory tracking →</Link>}
       <div>
         <Link
           href="/dashboard/orders"

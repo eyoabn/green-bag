@@ -1,24 +1,11 @@
-const { Client } = require('pg');
-const DIRECT_URL = process.env.DIRECT_URL || 'postgresql://postgres.heslqxyonklerdcxjohf:2122Eyoab2122@aws-1-eu-west-1.pooler.supabase.com:5432/postgres';
-
+const { createClient } = require('../scripts/db-config');
 async function main() {
-  const c = new Client({ connectionString: DIRECT_URL, ssl: { rejectUnauthorized: false } });
+  const c = createClient();
   await c.connect();
-
-  const policies = await c.query(`
-    SELECT schemaname, tablename, policyname, permissive, roles, cmd, qual, with_check 
-    FROM pg_policies 
-    WHERE schemaname IN ('public', 'storage')
-    ORDER BY schemaname, tablename, policyname
-  `);
-  
-  console.log('Total policies found:', policies.rows.length);
-  for (const p of policies.rows) {
-    console.log(`[${p.schemaname}.${p.tablename}] "${p.policyname}" cmd=${p.cmd} permissive=${p.permissive}`);
-    if (p.qual) console.log(`   qual: ${p.qual}`);
-    if (p.with_check) console.log(`   with_check: ${p.with_check}`);
-  }
-
-  await c.end();
+  try {
+    const {rows} = await c.query(`SELECT schemaname,tablename,policyname,permissive,cmd,qual,with_check FROM pg_policies WHERE schemaname IN ('public','storage') ORDER BY schemaname,tablename,policyname`);
+    console.log('Total policies:',rows.length);
+    for (const policy of rows) console.log(policy);
+  } finally { await c.end(); }
 }
 main().catch(console.error);

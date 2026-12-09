@@ -20,7 +20,7 @@ You MUST add these in your **Vercel project dashboard → Settings → Environme
 1. Go to [vercel.com/dashboard](https://vercel.com/dashboard)
 2. Click your project → **Settings** → **Environment Variables**
 3. Add each variable above with its value from your `.env.local` file
-4. Set **Environment** to `Production, Preview, Development` for all
+4. Use separate Supabase credentials for production and for preview/development. Follow [the product release guide](PRODUCT_WORKFLOW.md) on staging before updating production.
 5. Click **Save** then **Redeploy**
 
 ## Build Command

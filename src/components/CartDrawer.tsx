@@ -76,7 +76,7 @@ export default function CartDrawer() {
                 <ShoppingBag size={18} />
               </div>
               <div>
-                <h2 className="font-serif text-lg font-bold text-stone-900">Your Packaging Cart</h2>
+                  <h2 className="font-serif text-lg font-bold text-stone-900">Your packaging shortlist</h2>
                 <p className="text-xs text-stone-500 font-medium">
                   {totalItems} {totalItems === 1 ? "item" : "items"} selected
                 </p>
@@ -193,17 +193,17 @@ export default function CartDrawer() {
               <div className="flex items-center justify-between text-xs text-stone-500 px-1">
                 <span className="flex items-center gap-1.5">
                   <Truck size={14} className="text-[#8C4B31]" />
-                  Delivery Included
+                  Made to your brief
                 </span>
                 <span className="flex items-center gap-1.5">
                   <ShieldCheck size={14} className="text-emerald-600" />
-                  Bank Settlement
+                  Factory review first
                 </span>
               </div>
 
               {/* Subtotal */}
               <div className="flex items-baseline justify-between pt-2 border-t border-stone-100">
-                <span className="text-xs font-medium text-stone-600">Total</span>
+                <span className="text-xs font-medium text-stone-600">Catalog estimate</span>
                 <span className="font-serif text-xl font-bold text-stone-900">
                   {formatPrice(subtotal)}
                 </span>
@@ -218,7 +218,7 @@ export default function CartDrawer() {
                   }}
                   className="w-full btn-primary py-3.5 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  <span>Go to Checkout</span>
+                  <span>Prepare design requests</span>
                   <ArrowRight size={15} />
                 </button>
 

@@ -1,22 +1,9 @@
 import { Pool } from "pg";
+import { postgresOptions } from "@/config/postgres-tls.cjs";
 
 // Singleton PostgreSQL pool for direct administrative and schema operations
 declare global {
   var __pgPool: Pool | undefined;
-}
-
-function resolveSslConfig() {
-  const ca = process.env.PG_SSL_CA?.replace(/\\n/g, "\n");
-  if (ca) {
-    return { rejectUnauthorized: true, ca };
-  }
-  if (process.env.PG_SSL_REJECT_UNAUTHORIZED === "false") {
-    return { rejectUnauthorized: false };
-  }
-  if (process.env.PG_SSL_REJECT_UNAUTHORIZED === "true") {
-    return { rejectUnauthorized: true };
-  }
-  return { rejectUnauthorized: process.env.NODE_ENV === "production" };
 }
 
 function getPoolInstance(): Pool {
@@ -35,8 +22,7 @@ function getPoolInstance(): Pool {
   }
 
   const instance = new Pool({
-    connectionString,
-    ssl: resolveSslConfig(),
+    ...postgresOptions(connectionString),
     max: 10,
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 10000,

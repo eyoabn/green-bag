@@ -1,4 +1,6 @@
-# Ethiopia Arenguade Paper Product — Production Web Platform
+# Green Packaging Ethiopia — Packaging & Craft Academy
+
+**Product release:** see [the product workflow and upgrade guide](PRODUCT_WORKFLOW.md). On an existing installation, `npm run products:db` checks the required schema without making changes. `npm run test:products` exercises the product workflow on an isolated database.
 
 A production-grade, full-stack web platform for **Ethiopia Arenguade Paper Product**, combining sustainable packaging e-commerce, custom packaging design dieline submissions, vocational bag-making academy workshops (both in-person and live online via LiveKit), and an executive administrative operations console.
 
@@ -63,8 +65,7 @@ LIVEKIT_API_SECRET=...
 # Apply PostgreSQL schema migrations & stored procedures
 node scripts/run-migration.js
 
-# Seed initial database records (products, workshops, bank accounts, seed users)
-npm run seed
+# Demo seeding resets data and is restricted to disposable loopback databases.
 ```
 
 ### 5. Run the Local Development Server
@@ -114,7 +115,7 @@ npx playwright test tests/e2e/phase6-classes.spec.ts
    - `product-images` (Public)
    - `payment-proofs` (Private)
    - `designs` (Private)
-4. Run `npm run seed` to initialize baseline data and admin credentials.
+4. Provision the owner through your secure administrative setup. Configure owner-confirmed company accounts in the bank-account desk. Use the product upgrade guide for existing installations.
 
 ### 2. LiveKit Cloud (Video Streaming)
 1. Sign up at [cloud.livekit.io](https://cloud.livekit.io) and create a project.

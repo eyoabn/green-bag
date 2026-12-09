@@ -4,17 +4,18 @@ import { createClient } from "@/utils/supabase/server";
 import { isValidUUID } from "@/utils/validation";
 
 // GET /api/notifications - List user notifications
-export async function GET(_request: NextRequest) {
+export async function GET(request: NextRequest) {
   try {
     const user = await requireUser();
     const supabase = await createClient();
 
-    const { data: notifications, error } = await supabase
+    const page=Math.max(1, parseInt(request.nextUrl.searchParams.get("page") || "1") || 1);
+    const [{ data: notifications, error, count }, unread] = await Promise.all([supabase
       .from("notifications")
-      .select("id, user_id, title, body, link, is_read, created_at")
+      .select("id, user_id, title, body, link, is_read, created_at",{count:"exact"})
       .eq("user_id", user.id)
       .order("created_at", { ascending: false })
-      .limit(20);
+      .range((page-1)*20,page*20-1),supabase.from("notifications").select("id",{count:"exact",head:true}).eq("user_id",user.id).eq("is_read",false)]);
 
     if (error) throw error;
 
@@ -23,12 +24,14 @@ export async function GET(_request: NextRequest) {
       message: n.body,
     }));
 
-    const unreadCount = mapped.filter((n: any) => !n.is_read).length;
+    if(unread.error) throw unread.error;
+    const unreadCount = unread.count || 0;
 
     return NextResponse.json({
       success: true,
       notifications: mapped,
       unreadCount,
+      hasMore:page*20 < (count || 0),
     });
   } catch (err: any) {
     console.error("Load notifications error:", err);

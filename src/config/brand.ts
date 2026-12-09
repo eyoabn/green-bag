@@ -4,7 +4,7 @@
  */
 export const BRAND_CONFIG = {
   shortName: "Green Packaging",
-  companyName: "Green Packaging Ethiopia PLC",
+  companyName: "Green Packaging Ethiopia",
   amharicTagline: "አረንጓዴ የወረቀት ዉጤቶች ማምረቻ",
   subtitle: "Corrugated Boxes, Safety Boxes & Paper Bags",
   contactPhone: "+251 911 234 567",

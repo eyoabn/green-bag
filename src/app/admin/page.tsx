@@ -177,7 +177,7 @@ export default function AdminDashboardPage() {
 
             <div className="metrics-grid">
               <article>
-                <span>Today&apos;s Orders</span>
+                <span>Order receipts to review</span>
                 <strong>{stats.pendingOrderPayments}</strong>
                 <small>Awaiting settlement</small>
               </article>
@@ -327,7 +327,7 @@ export default function AdminDashboardPage() {
           <div className="flex items-center justify-between">
             <div>
               <h3 className="font-serif text-base font-bold text-stone-900">
-                Revenue Trajectory (Last 14 Days)
+                Revenue (Last 7 Days)
               </h3>
               <p className="text-[11px] text-stone-500">Daily bank settlements cleared into CBE and Telebirr</p>
             </div>

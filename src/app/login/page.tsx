@@ -123,11 +123,12 @@ function LoginFormContent() {
         
         <form onSubmit={handleLogin} className="flex flex-col gap-4 text-xs">
           <div>
-            <label className="block font-bold text-stone-700 uppercase tracking-wider mb-1">
+            <label htmlFor="login-email" className="block font-bold text-stone-700 uppercase tracking-wider mb-1">
               Email Address
             </label>
             <input 
               type="email" 
+              id="login-email" autoComplete="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -138,7 +139,7 @@ function LoginFormContent() {
           
           <div>
             <div className="flex justify-between items-center mb-1">
-              <label className="block font-bold text-stone-700 uppercase tracking-wider">
+              <label htmlFor="login-password" className="block font-bold text-stone-700 uppercase tracking-wider">
                 Password
               </label>
               <Link
@@ -150,6 +151,7 @@ function LoginFormContent() {
             </div>
             <input 
               type="password" 
+              id="login-password" autoComplete="current-password"
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}

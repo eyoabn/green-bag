@@ -25,7 +25,7 @@ const playfair = Playfair_Display({
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "https://arenguadepaper.com"),
-  title: "Arenguade — Artisanal Kraft Packaging & Craft Academy",
+  title: "Green Packaging Ethiopia — Custom Packaging & Craft Academy",
   description:
     "Addis Ababa's premier manufacturer of 100% biodegradable artisan kraft bags and vocational paper-making academy. Browse our portfolio and commission your own custom packaging.",
   keywords:
@@ -40,7 +40,7 @@ export const metadata: Metadata = {
     ],
   },
   openGraph: {
-    title: "Arenguade — Artisanal Kraft Packaging & Craft Academy",
+    title: "Green Packaging Ethiopia — Custom Packaging & Craft Academy",
     description:
       "100% biodegradable artisan kraft bags manufactured in Addis Ababa. Custom branding, wholesale orders.",
     type: "website",

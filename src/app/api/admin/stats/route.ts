@@ -17,14 +17,15 @@ export async function GET() {
       newUsersRes,
       recentActivityRes,
       recentPendingOrdersRes,
+      cashRes,
     ] = await Promise.all([
       pool.query(`
         SELECT
-          (SELECT COUNT(*)::int FROM public.orders WHERE status = 'pending_verification') AS pending_orders,
+          (SELECT COUNT(*)::int FROM public.orders WHERE status = 'pending_verification') + (SELECT COUNT(*)::int FROM public.designs WHERE specs_json->'balance_receipt'->>'status'='pending') AS pending_orders,
           (SELECT COUNT(*)::int FROM public.enrollments WHERE status = 'pending_verification') AS pending_enrollments
       `),
       pool.query(`
-        SELECT status::text AS status, COUNT(*)::int AS cnt, COALESCE(SUM(total_price), 0)::numeric AS sum_total
+         SELECT status::text AS status, COUNT(*)::int AS cnt
         FROM public.orders
         GROUP BY status
       `),
@@ -35,12 +36,11 @@ export async function GET() {
         WHERE e.status::text IN ('approved', 'confirmed', 'attended')
       `),
       pool.query(`
-        SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day_key,
-               COALESCE(SUM(total_price), 0)::numeric AS rev,
+         SELECT to_char(verified_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day_key,
+                COALESCE(SUM(amount), 0)::numeric AS rev,
                COUNT(*)::int AS cnt
-        FROM public.orders
-        WHERE status IN ('approved', 'in_production', 'ready', 'completed')
-          AND created_at >= (date_trunc('day', NOW() AT TIME ZONE 'UTC') - INTERVAL '6 days')
+         FROM public.product_payments
+         WHERE verified_at >= (date_trunc('day', NOW() AT TIME ZONE 'UTC') - INTERVAL '6 days')
         GROUP BY 1
       `),
       pool.query(`
@@ -96,7 +96,8 @@ export async function GET() {
         ORDER BY o.created_at DESC
         LIMIT 5
       `),
-    ]);
+       pool.query(`SELECT COALESCE(SUM(amount),0) AS received FROM public.product_payments`),
+     ]);
 
     const pendingOrderPayments = pendingRes.rows[0]?.pending_orders ?? 0;
     const pendingEnrollmentPayments = pendingRes.rows[0]?.pending_enrollments ?? 0;
@@ -112,16 +113,13 @@ export async function GET() {
       cancelled: 0,
     };
 
-    let orderRevenue = 0;
+    const orderRevenue = Number(cashRes.rows[0].received);
     let totalOrders = 0;
     for (const row of orderAggRes.rows) {
       const st = row.status || "pending_payment";
       const cnt = Number(row.cnt || 0);
       ordersByStatus[st] = cnt;
       totalOrders += cnt;
-      if (["approved", "in_production", "ready", "completed"].includes(st)) {
-        orderRevenue += Number(row.sum_total || 0);
-      }
     }
 
     const enrollmentRevenue = Number(enrollRevenueRes.rows[0]?.enrollment_revenue || 0);

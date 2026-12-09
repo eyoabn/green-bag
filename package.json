@@ -9,6 +9,9 @@
     "lint": "eslint ./src",
     "typecheck": "tsc --noEmit",
     "seed": "node scripts/seed.js",
+    "products:db": "node scripts/product-release.js",
+    "test:products": "node --test tests/unit/order-workflow.test.mjs tests/integration/product-workflow.test.cjs",
+    "test:product-ui": "playwright test --config playwright.products.config.ts",
     "test:db": "node tests/db/rls-and-constraints.test.js",
     "test:e2e": "playwright test"
   },
@@ -31,6 +34,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
     "@playwright/test": "^1.64.1",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",

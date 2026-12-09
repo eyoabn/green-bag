@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { catalogProduct } from "@/utils/catalogProduct";
 import { requireRole } from "@/utils/roles";
 import { createClient } from "@/utils/supabase/server";
 import { pool } from "@/utils/db";
@@ -20,6 +21,8 @@ const createProductSchema = z.object({
   stock_quantity: z.number().int().nonnegative().max(10000000).nullable().optional().default(500),
   is_available: z.boolean().optional().default(true),
   is_featured: z.boolean().optional().default(false),
+  is_client_work: z.boolean().default(false),
+  client: z.string().trim().max(150).optional(),
   images: z.array(safeRelativeOrHttpUrlSchema).min(1, "At least one product image is required").max(20),
 });
 
@@ -34,6 +37,8 @@ const updateProductSchema = z.object({
   stock_quantity: z.number().int().nonnegative().max(10000000).nullable().optional(),
   is_available: z.boolean().optional(),
   is_featured: z.boolean().optional(),
+  is_client_work: z.boolean().optional(),
+  client: z.string().trim().max(150).optional(),
   images: z.array(safeRelativeOrHttpUrlSchema).max(20).optional(),
 });
 
@@ -103,7 +108,7 @@ export async function GET(request: NextRequest) {
     // Data query
     const dataParams = [...params, pageSize, offset];
     const dataQuery = `
-      SELECT id, name, description, price, images, image_urls, category, product_type, specs_json, stock_quantity, is_available, is_featured, is_client_work, created_at, updated_at
+      SELECT id, name, description, price, images, image_urls, category, product_type, specs_json, client, stock_quantity, is_available, is_featured, is_client_work, created_at, updated_at
       FROM public.products
       ${whereClause}
       ORDER BY is_featured DESC, created_at DESC
@@ -112,15 +117,7 @@ export async function GET(request: NextRequest) {
 
     const productsRes = await pool.query(dataQuery, dataParams);
 
-    const normalized = (productsRes.rows || []).map((p) => {
-      const imgList = (p.images && p.images.length > 0) ? p.images : (p.image_urls || []);
-      return {
-        ...p,
-        price: Number(p.price),
-        images: imgList.length > 0 ? imgList : ["/images/photo_6_2026-09-05_00-36-03.jpg"],
-        image_urls: imgList.length > 0 ? imgList : ["/images/photo_6_2026-09-05_00-36-03.jpg"],
-      };
-    });
+    const normalized = productsRes.rows.map(catalogProduct);
 
     // Query distinct active categories from database
     const catRes = await pool.query(
@@ -172,7 +169,10 @@ export async function GET(request: NextRequest) {
       const supabase = await createClient();
       let query = supabase
         .from("products")
-        .select("id, name, description, price, images, image_urls, category, stock_quantity, is_available, is_featured, is_client_work, created_at, updated_at", { count: "exact" });
+        .select("*", { count: "exact" });
+
+      const type = searchParams.get("productType");
+      if (type && isValidProductType(type)) query = query.eq("product_type", type);
 
       query = query.or("is_deleted.is.null,is_deleted.eq.false");
       if (!isAdmin) {
@@ -193,15 +193,7 @@ export async function GET(request: NextRequest) {
 
       const { data: sbProducts, count: sbCount, error: sbError } = await query;
       if (!sbError && sbProducts) {
-        const normalized = sbProducts.map((p) => {
-          const imgList = (p.images && p.images.length > 0) ? p.images : (p.image_urls || []);
-          return {
-            ...p,
-            price: Number(p.price),
-            images: imgList.length > 0 ? imgList : ["/images/photo_6_2026-09-05_00-36-03.jpg"],
-            image_urls: imgList.length > 0 ? imgList : ["/images/photo_6_2026-09-05_00-36-03.jpg"],
-          };
-        });
+        const normalized = sbProducts.map(catalogProduct);
 
         const { data: catData } = await supabase
           .from("products")
@@ -253,9 +245,9 @@ export async function POST(request: NextRequest) {
     const res = await pool.query(
       `
       INSERT INTO public.products (
-        name, description, price, category, product_type, specs_json, stock_quantity, is_available, is_featured, images, image_urls, is_deleted, created_at, updated_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, false, NOW(), NOW())
-      RETURNING id, name, description, price, images, image_urls, category, product_type, specs_json, stock_quantity, is_available, is_featured, created_at, updated_at;
+        name, description, price, category, product_type, specs_json, stock_quantity, is_available, is_featured, images, image_urls, is_deleted, created_at, updated_at, is_client_work, client
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, false, NOW(), NOW(), $11, $12)
+      RETURNING id, name, description, price, images, image_urls, category, product_type, specs_json, client, is_client_work, stock_quantity, is_available, is_featured, created_at, updated_at;
     `,
       [
         name.trim(),
@@ -268,6 +260,8 @@ export async function POST(request: NextRequest) {
         is_available,
         is_featured,
         images,
+        parsed.data.is_client_work,
+        parsed.data.is_client_work ? parsed.data.client || "" : "",
       ]
     );
 
@@ -315,14 +309,15 @@ export async function PATCH(request: NextRequest) {
     }
 
     const { id, images, specs_json, ...fields } = parsed.data;
+    let normalizedSpecs = specs_json;
     if (fields.product_type !== undefined || specs_json !== undefined) {
-      const specCheck = validateProductCatalogSpecs({
-        productType: fields.product_type,
-        specs: specs_json,
-      });
+      const existing = await pool.query("SELECT product_type,specs_json FROM public.products WHERE id=$1 AND is_deleted IS NOT TRUE",[id]);
+      if(!existing.rowCount) return NextResponse.json({error:"Product not found."},{status:404});
+      const specCheck = validateProductCatalogSpecs({productType: fields.product_type || existing.rows[0].product_type,specs: specs_json || (fields.product_type===existing.rows[0].product_type ? existing.rows[0].specs_json : {})});
       if (!specCheck.ok) {
         return NextResponse.json({ error: specCheck.error }, { status: 400 });
       }
+      normalizedSpecs=specCheck.normalizedSpecs;
     }
 
     const setClauses: string[] = ["updated_at = NOW()"];
@@ -335,9 +330,9 @@ export async function PATCH(request: NextRequest) {
         values.push(v);
       }
     }
-    if (specs_json !== undefined) {
+    if (normalizedSpecs !== undefined) {
       setClauses.push(`specs_json = $${paramIdx++}`);
-      values.push(JSON.stringify(specs_json));
+      values.push(JSON.stringify(normalizedSpecs));
     }
 
     if (images !== undefined) {
@@ -351,7 +346,7 @@ export async function PATCH(request: NextRequest) {
       UPDATE public.products
       SET ${setClauses.join(", ")}
       WHERE id = $1 AND is_deleted IS NOT TRUE
-      RETURNING id, name, description, price, images, image_urls, category, stock_quantity, is_available, is_featured, created_at, updated_at;
+      RETURNING id, name, description, price, images, image_urls, category, product_type, specs_json, client, is_client_work, stock_quantity, is_available, is_featured, created_at, updated_at;
     `;
 
     const res = await pool.query(updateQuery, values);

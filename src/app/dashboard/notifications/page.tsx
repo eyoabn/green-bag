@@ -36,14 +36,16 @@ export default function NotificationsPage() {
   const [filter, setFilter] = useState<"all" | "unread">("all");
   const [isLoading, setIsLoading] = useState(true);
   const [userId, setUserId] = useState<string | null>(null);
+  const [page,setPage]=useState(1),[hasMore,setHasMore]=useState(false);
 
-  const loadNotifications = async () => {
+  const loadNotifications = async (next=1) => {
     try {
       setIsLoading(true);
-      const res = await fetch("/api/notifications");
+      const res = await fetch(`/api/notifications?page=${next}`);
       const data = await res.json();
       if (res.ok && data.notifications) {
-        setNotifications(data.notifications);
+        setNotifications(prev=>next===1 ? data.notifications : [...prev,...data.notifications.filter((n:NotificationItem)=>!prev.some(p=>p.id===n.id))]);
+        setPage(next);setHasMore(data.hasMore);
       }
     } catch (e) {
       console.warn("Failed to load notifications:", e);
@@ -296,6 +298,7 @@ export default function NotificationsPage() {
         </div>
       )}
 
+      {hasMore && <button disabled={isLoading} className="btn-secondary" onClick={()=>loadNotifications(page+1)}>Load older notifications</button>}
     </div>
   );
 }

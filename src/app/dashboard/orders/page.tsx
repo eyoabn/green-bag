@@ -36,6 +36,8 @@ interface OrderRecord {
     account_number: string;
   };
   order_items?: Array<{
+    custom_design_id?: string;
+    designs?: {title:string};
     id: string;
     quantity: number;
     unit_price_snapshot: number;
@@ -281,7 +283,8 @@ export default function CustomerOrdersListPage() {
           {filteredOrders.map((order) => {
             const badge = getStatusBadge(order.status);
             const BadgeIcon = badge.icon;
-            const canCancel = ["pending_payment", "pending_verification"].includes(order.status);
+            const designId=order.order_items?.find(i=>i.custom_design_id)?.custom_design_id;
+            const canCancel = !designId && ["pending_payment", "pending_verification"].includes(order.status);
             const needsProof = order.status === "pending_payment" || order.status === "rejected";
 
             return (
@@ -343,7 +346,7 @@ export default function CustomerOrdersListPage() {
                       className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-stone-50 border border-stone-200/80 shrink-0 text-xs"
                     >
                       <span className="font-bold text-stone-800">
-                        {item.products?.name || "Artisan Kraft Bag"}
+                        {item.products?.name || item.designs?.title || "Custom packaging run"}
                       </span>
                       <span className="text-stone-400">×{item.quantity}</span>
                       <span className="text-[#1E3B2E] font-medium font-mono text-[11px]">
@@ -375,7 +378,7 @@ export default function CustomerOrdersListPage() {
                     )}
 
                     <Link
-                      href={`/dashboard/orders/${order.id}`}
+                      href={designId ? `/dashboard/designs?id=${designId}` : `/dashboard/orders/${order.id}`}
                       className={`px-4 py-1.5 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 ${
                         needsProof
                           ? "bg-[#8C4B31] text-white hover:bg-[#6e3925] shadow-xs"

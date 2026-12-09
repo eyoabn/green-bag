@@ -2,12 +2,12 @@
 // scripts/seed.js
 // Idempotent seed for Ethiopia Arenguade Paper Product platform.
 // Run: npm run seed (or node scripts/seed.js)
-// Safe to re-run: uses ON CONFLICT DO UPDATE / DO NOTHING throughout.
+// Destructive demo reset: only for a disposable loopback database.
 // Prints all seeded credentials at the end.
 
 'use strict';
-if (process.env.NODE_ENV === 'production' && process.env.ALLOW_SEED_IN_PROD !== 'true') {
-  throw new Error('Refusing to run demo seed script in production unless ALLOW_SEED_IN_PROD=true.');
+if (process.env.NODE_ENV === 'production' || process.env.RESET_LOCAL_DEMO !== 'true') {
+  throw new Error('Demo reset disabled. Use RESET_LOCAL_DEMO=true only for a disposable local database.');
 }
 const { Client } = require('pg');
 
@@ -34,6 +34,7 @@ function resolveDbUrl() {
 }
 
 const DIRECT_URL = resolveDbUrl();
+if (!['localhost','127.0.0.1','[::1]'].includes(new URL(DIRECT_URL).hostname)) throw new Error('Demo seeding requires a loopback database.');
 
 const USERS = [
   { email: 'admin@arenguade.com',            password: 'Password123!', role: 'admin',    full_name: 'Abebe Admin (Owner)',  phone: '+251911000001' },
@@ -181,9 +182,12 @@ async function seed() {
   console.log('\n🌱  Ethiopia Arenguade — Database Seed');
   console.log('═'.repeat(50));
 
-  const client = new Client({ connectionString: DIRECT_URL, ssl: { rejectUnauthorized: false } });
+  const client = new Client({ connectionString: DIRECT_URL });
   await client.connect();
   console.log('✅  Connected to Supabase PostgreSQL\n');
+  try {
+  await client.query('BEGIN');
+  if ((await client.query("SELECT to_regclass('public.product_payments') AS t")).rows[0].t) await client.query('DELETE FROM public.product_payments');
 
   // ------------------------------------------------------------------
   // 1. Site Settings
@@ -436,7 +440,8 @@ async function seed() {
   `, [selamId, tarikuId]);
   console.log('   ✓ 2 design submissions seeded');
 
-  await client.end();
+  await client.query('COMMIT');
+  } catch(err) { await client.query('ROLLBACK');throw err; } finally { await client.end(); }
 
   // ------------------------------------------------------------------
   // 9. Print credentials table

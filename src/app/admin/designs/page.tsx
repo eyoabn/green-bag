@@ -6,6 +6,8 @@ import { useSearchParams } from "next/navigation";
 import { sanitizeHref } from "@/utils/validation";
 import { useLanguage } from "@/context/LanguageContext";
 import BagDesignBlueprint from "@/components/BagDesignBlueprint";
+import DesignSettlement, { type Settlement } from "@/components/DesignSettlement";
+import { useDesignUpdates } from "@/components/useDesignUpdates";
 import { ProductionTimeline, PRODUCTION_PIPELINE } from "@/components/ProductionTimeline";
 import { getNextProductionStage } from "@/utils/orderWorkflowRules";
 import { PRODUCT_TYPE_LABELS, type ProductType } from "@/utils/productTypes";
@@ -41,6 +43,7 @@ import {
 } from "lucide-react";
 
 interface DesignItem {
+  settlement?: Settlement;
   id: string;
   submitted_by: string;
   title: string;
@@ -125,6 +128,7 @@ function AdminDesignsContent() {
   const focusedDesignId = searchParams?.get("id") || null;
 
   const [designs, setDesigns] = useState<DesignItem[]>([]);
+  useDesignUpdates<DesignItem>(setDesigns,focusedDesignId);
   const [bankAccounts, setBankAccounts] = useState<any[]>([]);
   const [selectedFilter, setSelectedFilter] = useState<WorkflowBucket>("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -166,7 +170,7 @@ function AdminDesignsContent() {
       );
       const data = await res.json();
       if (res.ok && data.signedUrl) {
-        setPaymentProofUrls((prev) => ({ ...prev, [designId]: data.signedUrl }));
+        setPaymentProofUrls((prev) => ({ ...prev, [path]: data.signedUrl }));
       }
     } catch {}
   };
@@ -176,7 +180,7 @@ function AdminDesignsContent() {
     setErrorMsg(null);
     try {
       const [res, banksRes] = await Promise.all([
-        fetch("/api/designs", { cache: "no-store", headers: { "Cache-Control": "no-cache" } }),
+        fetch(`/api/designs?focus=${encodeURIComponent(focusedDesignId || "")}`, { cache: "no-store", headers: { "Cache-Control": "no-cache" } }),
         fetch("/api/bank-accounts", { cache: "no-store", headers: { "Cache-Control": "no-cache" } }).catch(
           () => null
         ),
@@ -324,11 +328,9 @@ function AdminDesignsContent() {
       return;
     }
 
-    const targetBankId = selectedBankAccounts[id] || bankAccounts[0]?.id || null;
-    const targetBank = bankAccounts.find((b) => b.id === targetBankId) || bankAccounts[0];
-    const defaultNote = targetBank
-      ? `We can do it! Our team verified every part of your design. Total: ${priceNum.toLocaleString()} ETB, Deposit: ${depositNum.toLocaleString()} ETB, Expected Production Time: ${prodTime}. Please transfer to ${targetBank.bank_name} (${targetBank.account_number}) or another official company account below and upload your screenshot.`
-      : `We can do it! Total: ${priceNum.toLocaleString()} ETB, Deposit: ${depositNum.toLocaleString()} ETB, Expected Production Time: ${prodTime}. Please send payment and upload your screenshot.`;
+    const targetBankId = selectedBankAccounts[id];
+    if (!bankAccounts.some(b=>b.id===targetBankId)) { showToast("error","Choose the company account for this quote."); return; }
+    const defaultNote = `Design accepted. Total: ${priceNum.toLocaleString()} ETB; deposit due: ${depositNum.toLocaleString()} ETB. Expected production time: ${prodTime}. Use the current bank details on this design and attach your receipt.`;
 
     setActionLoadingId(id);
     try {
@@ -339,7 +341,9 @@ function AdminDesignsContent() {
           action: "accept_and_quote",
           quoted_price: priceNum,
           deposit_amount: depositNum,
-          expected_production_time: prodTime,
+           expected_production_time: prodTime,
+           location: stageLocations[id]?.trim(),
+           expected_date: stageExpectedDates[id],
           admin_reply: adminReplies[id]?.trim() || defaultNote,
           bank_account_id: targetBankId,
         }),
@@ -433,7 +437,7 @@ function AdminDesignsContent() {
       const res = await fetch(`/api/designs/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "verify_payment" }),
+        body: JSON.stringify({ action: "verify_payment", expectedProofPath:designs.find(d=>d.id===id)?.specs_json?.payment_proof_url }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to verify payment.");
@@ -463,7 +467,7 @@ function AdminDesignsContent() {
       const res = await fetch(`/api/designs/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "reject_payment", reason }),
+        body: JSON.stringify({ action: "reject_payment", reason, expectedProofPath:designs.find(d=>d.id===id)?.specs_json?.payment_proof_url }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to reject payment screenshot.");
@@ -483,14 +487,15 @@ function AdminDesignsContent() {
     }
   };
 
-  const handleAdvanceStage = async (id: string, stage: string) => {
+  const handleAdvanceStage = async (id: string, stage: string, trackingOnly=false) => {
     setActionLoadingId(id);
     try {
       const res = await fetch(`/api/designs/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          action: "advance_stage",
+          action: trackingOnly ? "update_tracking" : "advance_stage",
+          expectedUpdatedAt:designs.find(d=>d.id===id)?.updated_at,
           stage,
           location: (stageLocations[id] || "").trim() || undefined,
           expected_date: (stageExpectedDates[id] || "").trim() || undefined,
@@ -508,7 +513,7 @@ function AdminDesignsContent() {
         "success",
         isAm
           ? `ደረጃው ወደ "${stage.replace(/_/g, " ")}" ተዘምኗል። ደንበኛው ማሳወቂያ ደርሶታል።`
-          : `Stage updated to "${stage.replace(/_/g, " ")}". Customer notified.`
+          : trackingOnly ? "Factory tracking updated. Customer notified." : `Stage updated to "${stage.replace(/_/g, " ")}". Customer notified.`
       );
     } catch (err: any) {
       showToast("error", err.message || "Failed to update production stage.");
@@ -607,7 +612,7 @@ function AdminDesignsContent() {
             Customer Design Submissions &amp; Production
           </h1>
           <p className="text-xs text-stone-500 mt-1 max-w-3xl">
-            Inspect every part of each submitted bag design, confirm feasibility (&ldquo;We Can Do It!&rdquo;) with payment accounts, verify customer transfer screenshots, run production, and fulfill delivery.
+            Review packaging briefs, send a quote and bank details, verify receipts, and publish factory progress to the customer.
           </p>
         </div>
 
@@ -814,7 +819,7 @@ function AdminDesignsContent() {
             const isPaymentSubmitted = Boolean(specsObj.payment_submitted);
             const isPaymentVerified = Boolean(specsObj.payment_verified);
             const isPaymentRejected = Boolean(specsObj.payment_rejected);
-            const paymentProofUrl = paymentProofUrls[design.id];
+            const paymentProofUrl = paymentProofUrls[specsObj.payment_proof_url];
             const currentStage =
               specsObj.production_stage || (isPaymentVerified ? "printing_and_cutting" : "quote_accepted");
             const blueprintOpen = expandedBlueprints[design.id] ?? true;
@@ -876,7 +881,7 @@ function AdminDesignsContent() {
                     <span className="flex items-center gap-1.5">
                       <Sparkles size={14} className="text-[#8C4B31]" />
                       <span>
-                        <strong>Step 1 — Inspect Every Design Part:</strong> Check bag specs, logo, and images below. If our plant can make it, click &ldquo;We Can Do It!&rdquo; with price &amp; accounts.
+                        <strong>Step 1 — Factory review:</strong> Check the structure, quantity and artwork. Accept with a price and lead time, or return the design with a reason.
                       </span>
                     </span>
                   </div>
@@ -903,7 +908,7 @@ function AdminDesignsContent() {
                       <span>
                         <strong>{isAm ? "ደንበኛው የመረጠው የማድረስ መንገድ:" : "Customer Selected Delivery:"}</strong>{" "}
                         {specsObj.delivery_preference.option === "pickup"
-                          ? "Factory Pickup at Bole Showroom"
+                          ? `Factory pickup · ${specsObj.delivery_preference.address || "Confirm collection point"}`
                           : `Direct Delivery to ${specsObj.delivery_preference.address}`}
                       </span>
                     </span>
@@ -1009,7 +1014,7 @@ function AdminDesignsContent() {
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold uppercase tracking-wider text-stone-800 flex items-center gap-1.5">
                         <FileText size={14} className="text-[#1E3B2E]" />
-                        <span>Submitted Bag Visual Blueprint, Every Part &amp; Attached Images</span>
+                        <span>Submitted structure, specifications &amp; artwork</span>
                       </span>
                       <button
                         type="button"
@@ -1029,7 +1034,7 @@ function AdminDesignsContent() {
                         ) : (
                           <>
                             <ChevronDown size={13} />
-                            <span>Show Full Bag Design &amp; Images</span>
+                            <span>Show packaging design &amp; images</span>
                           </>
                         )}
                       </button>
@@ -1139,7 +1144,7 @@ function AdminDesignsContent() {
                             {isAm ? "ዋና የባንክ አካውንት:" : `Primary Payment Account (${bankAccounts.length} Active):`}
                           </label>
                           <select
-                            value={selectedBankAccounts[design.id] || (bankAccounts[0]?.id ?? "")}
+                            value={selectedBankAccounts[design.id] || ""}
                             onChange={(e) =>
                               setSelectedBankAccounts({
                                 ...selectedBankAccounts,
@@ -1148,15 +1153,18 @@ function AdminDesignsContent() {
                             }
                             className="w-full p-2.5 text-xs bg-white border border-stone-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#8C4B31]/30 font-semibold text-stone-900"
                           >
+                            <option value="">Choose the primary company account</option>
                             {bankAccounts.map((b) => (
                               <option key={b.id} value={b.id}>
                                 {b.bank_name} — {b.account_number}
                               </option>
                             ))}
-                          </select>
+                            </select>
+                            {!bankAccounts.length && <Link className="text-xs underline" href="/admin/bank-accounts">Configure an active company bank account to send a quote.</Link>}
                         </div>
                       </div>
 
+                      <div className="grid gap-2 sm:grid-cols-2"><label className="text-xs font-bold">Starting factory / station<input className="form-input" placeholder="Which facility will handle this job?" value={stageLocations[design.id] || ""} onChange={e=>setStageLocations(p=>({...p,[design.id]:e.target.value}))}/></label><label className="text-xs font-bold">Target completion date<input className="form-input" type="date" value={stageExpectedDates[design.id] || ""} onChange={e=>setStageExpectedDates(p=>({...p,[design.id]:e.target.value}))}/></label></div>
                       <div>
                         <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                           <label className="text-[11px] font-bold uppercase tracking-wider text-stone-700">
@@ -1165,17 +1173,11 @@ function AdminDesignsContent() {
                           <button
                             type="button"
                             onClick={() => {
-                              const priceVal = quotePrices[design.id] || String(specsObj.totalPriceEstimate || 25000);
-                              const accountsList = bankAccounts
-                                .map((b) => `${b.bank_name} (${b.account_number})`)
-                                .join(" / ");
+                              const priceVal = quotePrices[design.id];
+                              if (!priceVal || !depositAmounts[design.id]) { showToast("error","Enter the quote and deposit first."); return; }
                               const autoText = `We can do it! We checked every part of your design (${
                                 design.dimensions || "custom size"
-                              }, ${design.gsm || 220} GSM, ${
-                                design.handle_type || "custom handle"
-                              }). Total price is ${Number(priceVal).toLocaleString()} ETB. Please send the money to ${
-                                accountsList || "our company accounts shown on your portal"
-                              } and upload your payment screenshot to start production.`;
+                              }). Total: ${Number(priceVal).toLocaleString()} ETB. Deposit due: ${Number(depositAmounts[design.id]).toLocaleString()} ETB. Use the active company accounts shown on your design and upload your receipt for verification.`;
                               setAdminReplies({ ...adminReplies, [design.id]: autoText });
                             }}
                             className="text-[10px] font-bold text-[#8C4B31] hover:underline cursor-pointer flex items-center gap-1"
@@ -1203,7 +1205,7 @@ function AdminDesignsContent() {
                             actionLoadingId === design.id ||
                             !quotePrices[design.id] ||
                             !depositAmounts[design.id] ||
-                            !(expectedProdTimes[design.id] || "").trim()
+                             !(expectedProdTimes[design.id] || "").trim() || !stageLocations[design.id]?.trim() || !stageExpectedDates[design.id] || !selectedBankAccounts[design.id]
                           }
                           className="px-5 py-2.5 rounded-xl bg-[#8C4B31] hover:bg-[#1E3B2E] disabled:opacity-40 text-white text-xs font-bold transition-all shadow-sm flex items-center gap-2 cursor-pointer"
                         >
@@ -1356,11 +1358,11 @@ function AdminDesignsContent() {
                           </div>
                           <div className="max-h-80 overflow-hidden flex items-center justify-center bg-black/60 rounded-xl p-2">
                             {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src={sanitizeHref(paymentProofUrl, "")}
+                             {!String(specsObj.payment_proof_url).toLowerCase().endsWith(".pdf") ? <img
+                               src={sanitizeHref(paymentProofUrl, "")}
                               alt="Customer Payment Screenshot"
                               className="max-h-72 w-auto object-contain rounded-lg"
-                            />
+                             /> : <a className="text-white underline" target="_blank" rel="noreferrer" href={paymentProofUrl}>Open PDF receipt</a>}
                           </div>
                         </div>
                       ) : specsObj.payment_proof_url && !specsObj.payment_proof_url.startsWith("qr-ref://") ? (
@@ -1377,6 +1379,7 @@ function AdminDesignsContent() {
                   )}
 
                   {/* SECTION 4: Step 4 & 5 Live Production & Delivery Management */}
+                  {design.settlement && <DesignSettlement id={design.id} settlement={design.settlement} receipt={specsObj.balance_receipt} banks={bankAccounts} admin refresh={loadDesigns}/>}
                   {isPaymentVerified && (() => {
                     const nextStage = getNextProductionStage(currentStage);
                     const nextStageMeta = PRODUCTION_PIPELINE.find((s) => s.id === nextStage);
@@ -1413,7 +1416,7 @@ function AdminDesignsContent() {
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                               <div>
                                 <label className="block text-[10px] font-bold text-stone-600 uppercase mb-1">
-                                  {isAm ? "ቦታ / ክፍል (አማራጭ)" : "Location / Station (Optional)"}
+                                  {nextStage === "ready_for_delivery" ? "Pickup / dispatch location *" : isAm ? "ቦታ / ክፍል" : "Location / station"}
                                 </label>
                                 <input
                                   type="text"
@@ -1460,7 +1463,7 @@ function AdminDesignsContent() {
                               <button
                                 type="button"
                                 onClick={() => handleAdvanceStage(design.id, nextStage)}
-                                disabled={actionLoadingId === design.id}
+                                disabled={actionLoadingId === design.id || (nextStage === "delivered" && !specsObj.delivery_preference)}
                                 className="px-5 py-2.5 rounded-xl bg-[#1E3B2E] hover:bg-[#8C4B31] text-white text-xs font-bold transition-all shadow-sm flex items-center gap-2 cursor-pointer disabled:opacity-50"
                               >
                                 <ArrowRight size={14} />
@@ -1480,6 +1483,7 @@ function AdminDesignsContent() {
                               >
                                 {isAm ? "የተሳሳተ ደረጃ አርም" : "Correct Mistaken Stage"}
                               </button>
+                              <button type="button" className="btn-secondary text-xs" disabled={actionLoadingId===design.id || ![stageLocations[design.id],stageExpectedDates[design.id],stageNotes[design.id]].some(v=>v?.trim())} onClick={()=>handleAdvanceStage(design.id,currentStage,true)}>Update station / ETA only</button>
                             </div>
                           </div>
                         )}
@@ -1548,7 +1552,7 @@ function AdminDesignsContent() {
                                 {isAm ? "የደንበኛ የማድረስ ምርጫ:" : "Customer Delivery Choice:"}{" "}
                                 <strong>
                                   {specsObj.delivery_preference.option === "pickup"
-                                    ? "Factory Pickup at Bole Showroom"
+                                    ? `Factory pickup · ${specsObj.delivery_preference.address || "Confirm collection point"}`
                                     : `Direct Delivery to ${specsObj.delivery_preference.address}`}
                                 </strong>{" "}
                                 ({specsObj.delivery_preference.phone || specsObj.contactPhone || "No phone"})

@@ -33,10 +33,19 @@ export function isValidProductType(raw: unknown): raw is ProductType {
   return raw === "paper_bag" || raw === "corrugated_box" || raw === "safety_box";
 }
 
+export function studioLink(product: { name: string; product_type?: ProductType; id?: string; quantity?: number; specs?: Record<string,unknown>; specs_json?: Record<string,unknown> }) {
+  const q = new URLSearchParams({ preset: product.name, type: normalizeProductType(product.product_type) });
+  if (product.id) q.set("product", product.id);
+  if (product.quantity) q.set("quantity", String(product.quantity));
+  const specs=product.specs_json || product.specs || {};
+  for(const k of ["length_mm","width_mm","height_mm","flute_grade","closure_type","capacity"]) if(typeof specs[k] === "string" || typeof specs[k] === "number") q.set(k,String(specs[k]));
+  return `/design-submission?${q}`;
+}
+
 export function parseNumericQuantity(raw: unknown): number | null {
-  if (typeof raw === "number" && Number.isFinite(raw)) return Math.floor(raw);
+  if (typeof raw === "number" && Number.isSafeInteger(raw)) return raw;
   if (typeof raw === "string") {
-    const digits = raw.replace(/[^\d]/g, "");
+    const digits = raw.trim().match(/^(\d{1,3}(?:,\d{3})+|\d+)(?:\s*(?:pcs|units)(?:\s*\(custom\))?)?$/i)?.[1].replaceAll(",", "");
     if (!digits) return null;
     const n = parseInt(digits, 10);
     return Number.isFinite(n) ? n : null;
@@ -178,7 +187,7 @@ export function validateProductCatalogSpecs(input: {
 
   if (productType === "safety_box") {
     const capacity = String(specs.capacity || "").trim();
-    if (capacity && !SAFETY_BOX_CAPACITIES.includes(capacity as any)) {
+    if (!SAFETY_BOX_CAPACITIES.some(c=>c===capacity)) {
       return { ok: false, error: `Safety box capacity must be one of: ${SAFETY_BOX_CAPACITIES.join(", ")}.` };
     }
     const certClaim = String(specs.certification_claim || "").trim();
@@ -193,6 +202,7 @@ export function validateProductCatalogSpecs(input: {
     }
   }
 
+  if (productType === "corrugated_box") return validateDesignByProductType({productType,specs});
   return {
     ok: true,
     productType,

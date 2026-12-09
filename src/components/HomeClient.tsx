@@ -283,13 +283,13 @@ export default function HomeClient({
                   num: "01",
                   title: lang === "am" ? "የካርቶን ሳጥኖች" : "Corrugated Boxes",
                   spec: "E / B / C / BC flute · Custom L × W × H",
-                  href: "/design-submission",
+                   href: "/design-submission?type=corrugated_box",
                 },
                 {
                   num: "02",
                   title: lang === "am" ? "የደህንነት ሳጥኖች" : "Medical & Sharps Safety",
                   spec: "2.5L–20L · Fixed capacities · Regulatory print",
-                  href: "/design-submission",
+                   href: "/design-submission?type=safety_box",
                 },
                 {
                   num: "03",
@@ -954,4 +954,3 @@ export default function HomeClient({
     </div>
   );
 }
-

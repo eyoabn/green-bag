@@ -25,6 +25,7 @@ import {
 import { BottomSheet } from "@/components/BottomSheet";
 
 interface QueueItem {
+  balance?: boolean;
   id: string;
   type: "order" | "enrollment";
   ref: string;
@@ -43,9 +44,11 @@ export default function AdminPaymentsPage() {
   const [filterType, setFilterType] = useState<"all" | "order" | "enrollment">("all");
   const [rawOrders, setRawOrders] = useState<any[]>([]);
   const [rawEnrollments, setRawEnrollments] = useState<any[]>([]);
+  const [balances, setBalances] = useState<QueueItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [actionSuccess, setActionSuccess] = useState("");
+  const [approving, setApproving] = useState(false);
 
   // Current active item index in queue
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -66,9 +69,10 @@ export default function AdminPaymentsPage() {
     setLoading(true);
     setError("");
     try {
-      const [orderRes, enrollRes] = await Promise.all([
+      const [orderRes, enrollRes, balanceRes] = await Promise.all([
         fetch("/api/orders?status=pending_verification"),
         fetch("/api/enrollments?status=pending_verification"),
+        fetch("/api/designs?balance=pending"),
       ]);
 
       const [orderJson, enrollJson] = await Promise.all([
@@ -76,8 +80,11 @@ export default function AdminPaymentsPage() {
         enrollRes.json(),
       ]);
 
-      if (orderRes.ok && orderJson.orders) setRawOrders(orderJson.orders);
-      if (enrollRes.ok && enrollJson.enrollments) setRawEnrollments(enrollJson.enrollments);
+      if (!orderRes.ok || !enrollRes.ok || !balanceRes.ok) throw Error("The receipt queue could not be loaded.");
+      const balanceData=await balanceRes.json();
+      setBalances(balanceData.designs.map((d:any)=>({id:d.id,type:"order",balance:true,ref:`Balance · ${d.title}`,amount:Number(d.specs_json.balance_receipt.amount),customerName:d.profiles?.full_name || "Customer",paymentProofPath:d.specs_json.balance_receipt.path,bankName:"Balance settlement",createdAt:d.specs_json.balance_receipt.submitted_at,status:"pending_verification",details:`Transfer ${d.specs_json.balance_receipt.ref}`})));
+      setRawOrders(orderJson.orders || []);
+      setRawEnrollments(enrollJson.enrollments || []);
     } catch (err: any) {
       setError(err.message || "Failed to load payment verification queues");
     } finally {
@@ -91,14 +98,15 @@ export default function AdminPaymentsPage() {
 
   // Normalize into one unified queue
   const unifiedQueue: QueueItem[] = useMemo(() => {
-    const list: QueueItem[] = [];
+    const list: QueueItem[] = [...balances];
 
     rawOrders.forEach((o) => {
+      const design=o.order_items?.find((i: {custom_design_id?:string})=>i.custom_design_id)?.designs;
       list.push({
         id: o.id,
         type: "order",
         ref: `Order #${o.order_number || o.id.substring(0, 8)}`,
-        amount: Number(o.total_price) || 0,
+        amount: Number(design?.specs_json?.deposit_amount || o.total_price),
         customerName: o.profiles?.full_name || "Customer",
         customerPhone: o.profiles?.phone || o.phone,
         customerEmail: o.profiles?.email,
@@ -106,7 +114,7 @@ export default function AdminPaymentsPage() {
         bankName: o.bank_accounts?.bank_name || "Bank Transfer",
         createdAt: o.created_at,
         status: o.status,
-        details: o.order_items?.map((i: any) => `${i.quantity}x ${i.products?.name || "Bespoke Bag"}`).join(", ") || "Packaging order",
+        details: design ? `${design.title} · Deposit · Order value ${Number(o.total_price).toLocaleString()} ETB · Transfer ${o.payment_reference || "—"}` : o.order_items?.map((i: any) => `${i.quantity}x ${i.products?.name || "Packaging"}`).join(", ") || "Packaging order",
       });
     });
 
@@ -128,7 +136,7 @@ export default function AdminPaymentsPage() {
     });
 
     return list.filter((item) => filterType === "all" || item.type === filterType);
-  }, [rawOrders, rawEnrollments, filterType]);
+  }, [balances, rawOrders, rawEnrollments, filterType]);
 
   const activeItem = unifiedQueue[currentIndex] || null;
 
@@ -151,11 +159,12 @@ export default function AdminPaymentsPage() {
   }, [activeItem, signedUrls]);
 
   const handleApprove = async () => {
-    if (!activeItem) return;
+    if (!activeItem || approving || (activeItem.amount > 0 && !activeItem.paymentProofPath)) return;
+    setApproving(true);
     try {
-      const endpoint = activeItem.type === "order" ? "/api/orders" : "/api/enrollments";
-      const body = activeItem.type === "order"
-        ? { orderId: activeItem.id, action: "approve" }
+      const endpoint = activeItem.balance ? `/api/designs/${activeItem.id}` : activeItem.type === "order" ? "/api/orders" : "/api/enrollments";
+      const body = activeItem.balance ? {action:"verify_balance",expectedProofPath:activeItem.paymentProofPath} : activeItem.type === "order"
+        ? { orderId: activeItem.id, action: "approve", expectedProofPath:activeItem.paymentProofPath }
         : { enrollmentId: activeItem.id, action: "approve" };
 
       const res = await fetch(endpoint, {
@@ -178,7 +187,7 @@ export default function AdminPaymentsPage() {
       }
     } catch (err: any) {
       alert(err.message || "Error approving payment");
-    }
+    } finally { setApproving(false); }
   };
 
   const handleConfirmReject = async (e: React.FormEvent) => {
@@ -187,9 +196,9 @@ export default function AdminPaymentsPage() {
 
     setIsSubmittingReject(true);
     try {
-      const endpoint = activeItem.type === "order" ? "/api/orders" : "/api/enrollments";
-      const body = activeItem.type === "order"
-        ? { orderId: activeItem.id, action: "reject", rejectionReason: rejectionReason.trim() }
+      const endpoint = activeItem.balance ? `/api/designs/${activeItem.id}` : activeItem.type === "order" ? "/api/orders" : "/api/enrollments";
+      const body = activeItem.balance ? {action:"reject_balance",reason:rejectionReason.trim(),expectedProofPath:activeItem.paymentProofPath} : activeItem.type === "order"
+        ? { orderId: activeItem.id, action: "reject", rejectionReason: rejectionReason.trim(), expectedProofPath:activeItem.paymentProofPath }
         : { enrollmentId: activeItem.id, action: "reject", rejectionReason: rejectionReason.trim() };
 
       const res = await fetch(endpoint, {
@@ -252,7 +261,7 @@ export default function AdminPaymentsPage() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [unifiedQueue.length, activeItem, rejectSheetOpen, zoomOpen]);
+  }, [unifiedQueue.length, activeItem, rejectSheetOpen, zoomOpen, approving]);
 
   return (
     <div className="flex flex-col max-w-6xl mx-auto space-y-6 pb-28 md:pb-12">
@@ -351,7 +360,7 @@ export default function AdminPaymentsPage() {
           <Clock size={28} className="animate-spin text-[#1E3B2E] mx-auto mb-2" />
           <p className="text-xs font-semibold text-stone-600">Loading payment queue...</p>
         </div>
-      ) : unifiedQueue.length === 0 ? (
+      ) : error ? <button className="btn-secondary" onClick={fetchQueues}>Retry loading receipts</button> : unifiedQueue.length === 0 ? (
         <div className="bg-white p-12 rounded-3xl border border-stone-200 text-center space-y-2">
           <CheckCircle2 size={36} className="text-emerald-600 mx-auto" />
           <h3 className="font-serif text-xl font-bold text-stone-900">Queue is Clear</h3>
@@ -456,7 +465,7 @@ export default function AdminPaymentsPage() {
                     <span className="text-xs font-bold uppercase tracking-wider text-stone-700">
                       Bank Transaction Slip / SMS Screenshot
                     </span>
-                    {activeSignedUrl && (
+                    {activeSignedUrl && !activeItem.paymentProofPath?.toLowerCase().endsWith(".pdf") && (
                       <button
                         onClick={() => setZoomOpen(true)}
                         className="text-xs text-[#1E3B2E] font-bold inline-flex items-center gap-1 hover:underline cursor-pointer"
@@ -473,7 +482,7 @@ export default function AdminPaymentsPage() {
                         <Clock size={16} className="animate-spin" />
                         <span>Fetching secure preview...</span>
                       </div>
-                    ) : activeSignedUrl ? (
+                    ) : activeSignedUrl && activeItem.paymentProofPath?.toLowerCase().endsWith(".pdf") ? <a href={activeSignedUrl} rel="noreferrer" target="_blank" className="text-white underline">Open PDF receipt</a> : activeSignedUrl ? (
                       <img
                         src={activeSignedUrl}
                         alt="Transaction Receipt"
@@ -504,6 +513,7 @@ export default function AdminPaymentsPage() {
                     </button>
                     <button
                       onClick={handleApprove}
+                      disabled={approving || (activeItem.amount > 0 && !activeItem.paymentProofPath)}
                       className="btn-primary px-8 py-2.5 text-xs font-bold cursor-pointer"
                     >
                       <CheckCircle2 size={16} />
@@ -530,6 +540,7 @@ export default function AdminPaymentsPage() {
           </button>
           <button
             onClick={handleApprove}
+            disabled={approving || (activeItem.amount > 0 && !activeItem.paymentProofPath)}
             className="btn-primary flex-[2] py-3 text-xs font-bold flex items-center justify-center gap-1.5"
           >
             <CheckCircle2 size={16} />

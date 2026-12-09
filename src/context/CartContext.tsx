@@ -3,6 +3,8 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
 
 export interface CartItem {
+  product_type?: import("@/utils/productTypes").ProductType;
+  specs_json?: Record<string,unknown>;
   id: string; // product ID
   productId: string;
   name: string;

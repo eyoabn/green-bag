@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { useCart } from "@/context/CartContext";
-import { PRODUCT_TYPE_LABELS, type ProductType } from "@/utils/productTypes";
+import { PRODUCT_TYPE_LABELS, studioLink, type ProductType } from "@/utils/productTypes";
 
 export interface Product {
   id: string;
@@ -50,6 +50,7 @@ export default function ProductsPage() {
   const [productsList, setProductsList] = useState<Product[]>([]);
   const [categories, setCategories] = useState<string[]>(["All"]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [totalCount, setTotalCount] = useState(0);
   const [page, setPage] = useState(1);
   const pageSize = 9;
@@ -70,6 +71,7 @@ export default function ProductsPage() {
 
   const fetchProducts = useCallback(async () => {
     setLoading(true);
+    setLoadError(false);
     try {
       const params = new URLSearchParams();
       params.set("page", String(page));
@@ -92,14 +94,14 @@ export default function ProductsPage() {
             specs_json: p.specs_json || {},
             price: Number(p.price),
             bundleSize: p.bundle_size || 100,
-            gsm: p.gsm || 200,
-            handleType: p.handle_type || "Twisted Kraft Cord",
+            gsm: p.product_type && p.product_type !== "paper_bag" ? undefined : p.gsm,
+            handleType: p.product_type && p.product_type !== "paper_bag" ? undefined : p.handle_type,
             image: gallery[0],
             gallery,
             badge: p.is_client_work ? "Client Portfolio" : (p.is_featured ? "Featured" : "Catalog"),
             description: p.description || "",
             dimensions: p.dimensions || "Standard Dimensions",
-            material: p.material || "100% Ethiopian Virgin Kraft",
+            material: p.material || (p.product_type === "corrugated_box" ? "Corrugated board" : p.product_type === "safety_box" ? "Safety-box board" : "Kraft paper"),
             is_available: p.is_available,
             is_featured: p.is_featured,
             is_client_work: Boolean(p.is_client_work),
@@ -114,11 +116,13 @@ export default function ProductsPage() {
         setProductsList(mappedProducts);
         setTotalCount(resJson.totalCount ?? mappedProducts.length);
       } else {
+        setLoadError(true);
         setProductsList([]);
         setTotalCount(0);
       }
     } catch (err) {
       console.error("Failed to load products from API:", err);
+      setLoadError(true);
       setProductsList([]);
     } finally {
       setLoading(false);
@@ -291,10 +295,10 @@ export default function ProductsPage() {
             Array.from({ length: 4 }).map((_, idx) => (
               <div key={idx} className="bg-white border border-stone-200 rounded-xl p-3 animate-pulse h-60" />
             ))
-          ) : productsList.length === 0 ? (
+          ) : loadError ? <button onClick={fetchProducts} className="btn-secondary">Catalog unavailable · Retry</button> : productsList.length === 0 ? (
             <div className="col-span-full py-12 text-center bg-white rounded-2xl border border-stone-200 p-6">
               <Package size={32} className="mx-auto text-stone-300 mb-2" />
-              <p className="text-xs text-stone-600">No bags match this filter.</p>
+              <p className="text-xs text-stone-600">No packaging matches this filter.</p>
             </div>
           ) : (
             productsList.map((product) => (
@@ -307,14 +311,14 @@ export default function ProductsPage() {
                 <div className="relative h-40 bg-stone-100 overflow-hidden w-full">
                   <img src={product.image} alt={product.name} className="w-full h-full object-cover" />
                   <span className="absolute bottom-2 right-2 text-[8px] font-bold text-white bg-[#1E3B2E]/85 backdrop-blur-xs px-2 py-0.5 rounded-full border border-white/30">
-                    {product.gsm || 220} GSM
+                    {PRODUCT_TYPE_LABELS[product.product_type || "paper_bag"][isAm ? "am" : "en"]}
                   </span>
                 </div>
                 <div className="p-2.5 flex flex-col justify-between flex-1">
                   <span className="text-[9px] font-bold text-[#8C4B31] uppercase tracking-wider">{product.category}</span>
                   <h3 className="font-serif text-sm font-semibold text-stone-900 mt-1 mb-2 line-clamp-1">{product.name}</h3>
                   <div className="flex items-center justify-between text-xs font-bold text-[#1E3B2E] pt-1 border-t border-stone-100">
-                    <span>from {product.price || 25} ETB</span>
+                    <span>{product.is_client_work || !product.price ? "Factory quote" : `${product.price} ETB`}</span>
                     <ArrowRight size={14} />
                   </div>
                 </div>
@@ -353,7 +357,7 @@ export default function ProductsPage() {
                 <div className="h-4 bg-stone-200 rounded w-2/3" />
               </div>
             ))
-          ) : productsList.length === 0 ? (
+          ) : loadError ? <button onClick={fetchProducts} className="btn-secondary">Catalog unavailable · Retry</button> : productsList.length === 0 ? (
             <div className="col-span-full py-20 text-center bg-white rounded-3xl border border-stone-200 p-8">
               <Package size={40} className="mx-auto text-stone-300 mb-3" />
               <h3 className="font-serif text-xl font-bold text-stone-800 mb-1">{t.catalog_empty}</h3>
@@ -448,7 +452,9 @@ export default function ProductsPage() {
                             addItem(
                               {
                                 id: product.id,
-                                productId: product.id,
+                                 productId: product.id,
+                                 product_type: product.product_type,
+                                 specs_json: product.specs_json,
                                 name: product.name,
                                 price: product.price,
                                 image: product.image,
@@ -563,23 +569,23 @@ export default function ProductsPage() {
             <p className="text-stone-600 text-xs leading-relaxed mb-4">
               {selectedMobileProduct.description || "A production-tested silhouette customized with your dimensions, colors, artwork and handle architecture."}
             </p>
-            <div className="case-notice">
+            {selectedMobileProduct.is_client_work && <div className="case-notice">
               <ShieldCheck size={18} className="text-[#1E3B2E] shrink-0 mt-0.5" />
               <span><strong>Client case study.</strong> Final artwork shown belongs to its brand. Your batch is made uniquely for you.</span>
-            </div>
+            </div>}
             <div className="spec-grid rounded-xl overflow-hidden my-4 border border-stone-200">
               <div><span>Material</span><strong>{selectedMobileProduct.material || `${selectedMobileProduct.gsm || 220} GSM Kraft`}</strong></div>
-              <div><span>Handle</span><strong>{selectedMobileProduct.handleType || "Woven Cotton Rope"}</strong></div>
+              <div><span>Structure</span><strong>{PRODUCT_TYPE_LABELS[selectedMobileProduct.product_type || "paper_bag"].en}</strong></div>
               <div><span>Origin</span><strong>Addis Ababa, Ethiopia</strong></div>
-              <div><span>Minimum</span><strong>500 units</strong></div>
+              <div><span>Terms</span><strong>Factory reviewed</strong></div>
             </div>
             <div className="sheet-action pt-3 border-t border-stone-200 gap-2">
               <div>
-                <span>{selectedMobileProduct.is_client_work ? "500 unit batch" : "Unit price"}</span>
+                <span>{selectedMobileProduct.is_client_work ? "Similar design" : "Catalog price"}</span>
                 <strong>
                   {selectedMobileProduct.is_client_work
-                    ? `${(selectedMobileProduct.price || 40) * 500} ETB`
-                    : `${selectedMobileProduct.price || 40} ETB`}
+                    ? "Request quote"
+                    : `${selectedMobileProduct.price} ETB`}
                 </strong>
               </div>
               <div className="flex items-center gap-2">
@@ -593,7 +599,9 @@ export default function ProductsPage() {
                         addItem(
                           {
                             id: selectedMobileProduct.id,
-                            productId: selectedMobileProduct.id,
+                             productId: selectedMobileProduct.id,
+                             product_type: selectedMobileProduct.product_type,
+                             specs_json: selectedMobileProduct.specs_json,
                             name: selectedMobileProduct.name,
                             price: selectedMobileProduct.price,
                             image: selectedMobileProduct.image,
@@ -613,7 +621,7 @@ export default function ProductsPage() {
                     </button>
                   )}
                 <Link
-                  href={`/design-submission?product=${selectedMobileProduct.id}`}
+                  href={studioLink(selectedMobileProduct)}
                   className="btn-primary text-xs py-3 px-4 rounded-xl flex items-center justify-center gap-1.5"
                 >
                   <span>Commission</span>

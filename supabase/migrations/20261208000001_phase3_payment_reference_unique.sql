@@ -26,7 +26,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_bank_payment_ref_unique
   WHERE bank_account_id IS NOT NULL
     AND payment_reference IS NOT NULL
     AND btrim(payment_reference) <> ''
-    AND status::text <> 'cancelled';
+    AND status <> 'cancelled'::public.order_status;
 
 -- Prevent the same transaction reference from being used twice for the same bank on designs
 CREATE UNIQUE INDEX IF NOT EXISTS idx_designs_bank_payment_ref_unique

@@ -13,6 +13,7 @@ export function useDesignUpdates<T>(receive: (rows:T[])=>void, focus:string|null
     };
     const timer=window.setInterval(refresh,15000);
     window.addEventListener("focus",refresh);document.addEventListener("visibilitychange",refresh);
-    return ()=>{controller?.abort();clearInterval(timer);window.removeEventListener("focus",refresh);document.removeEventListener("visibilitychange",refresh);};
+    window.addEventListener("hashchange",refresh);
+    return ()=>{controller?.abort();clearInterval(timer);window.removeEventListener("focus",refresh);window.removeEventListener("hashchange",refresh);document.removeEventListener("visibilitychange",refresh);};
   },[receive,focus,own]);
 }

@@ -20,6 +20,8 @@ import {
   ArrowRight
 } from "lucide-react";
 import { createClient } from "@/utils/supabase/client";
+import { canJoinClass,isAdmissionConfirmed } from '@/utils/classAdmission';
+import { useDeskClock } from '@/components/useDeskResource';
 
 interface ClassSessionDetail {
   id: string;
@@ -48,6 +50,7 @@ interface EnrollmentDetail {
 export default function SessionDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const resolvedParams = use(params);
   const sessionId = resolvedParams.id;
+  const now=useDeskClock();
 
   const [session, setSession] = useState<ClassSessionDetail | null>(null);
   const [enrollment, setEnrollment] = useState<EnrollmentDetail | null>(null);
@@ -113,7 +116,8 @@ export default function SessionDetailPage({ params }: { params: Promise<{ id: st
   }, [sessionId]);
 
   const isLive = session?.type === "live";
-  const isConfirmed = enrollment?.status === "approved" || enrollment?.status === "attended";
+  const isConfirmed = !!enrollment && isAdmissionConfirmed(enrollment.status) && session?.status!=='cancelled';
+  const joinable=!!enrollment && !!session && canJoinClass(enrollment.status,{type:session.type,status:session.status,starts_at:session.start_time,ends_at:session.end_time || ''},now);
   const isPending = enrollment?.status === "pending_verification";
 
   return (
@@ -208,7 +212,7 @@ export default function SessionDetailPage({ params }: { params: Promise<{ id: st
                   <div>
                     <span className="text-[10px] uppercase font-bold text-stone-400 block">Date & Schedule</span>
                     <span className="font-bold text-stone-800">
-                      {new Date(session.start_time).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" })}
+                      {new Date(session.start_time).toLocaleDateString("en-US", { timeZone:'Africa/Addis_Ababa',weekday: "short", month: "short", day: "numeric", year: "numeric" })}
                     </span>
                   </div>
                 </div>
@@ -220,8 +224,8 @@ export default function SessionDetailPage({ params }: { params: Promise<{ id: st
                   <div>
                     <span className="text-[10px] uppercase font-bold text-stone-400 block">Time (East Africa Time)</span>
                     <span className="font-bold text-stone-800">
-                      {new Date(session.start_time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                      {session.end_time ? ` - ${new Date(session.end_time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}
+                      {new Date(session.start_time).toLocaleTimeString([], { timeZone:'Africa/Addis_Ababa',hour: "2-digit", minute: "2-digit" })}
+                      {session.end_time ? ` - ${new Date(session.end_time).toLocaleTimeString([], { timeZone:'Africa/Addis_Ababa',hour: "2-digit", minute: "2-digit" })}` : ""}
                     </span>
                   </div>
                 </div>
@@ -242,7 +246,7 @@ export default function SessionDetailPage({ params }: { params: Promise<{ id: st
                     </p>
                   </div>
 
-                  {isConfirmed ? (
+                  {joinable ? (
                     <Link
                       href={`/dashboard/live/${session.id}`}
                       className="inline-flex items-center gap-2 bg-[#1E3B2E] hover:bg-[#8C4B31] text-white px-7 py-3.5 rounded-full text-xs font-bold tracking-wider uppercase transition-all shadow-md"
@@ -251,7 +255,7 @@ export default function SessionDetailPage({ params }: { params: Promise<{ id: st
                       <span>Join Live Video Studio</span>
                       <ArrowRight size={14} />
                     </Link>
-                  ) : isPending ? (
+                  ) : isConfirmed ? <p className="text-sm text-stone-600">{session.status==='ended' || (session.end_time && Date.parse(session.end_time)<=now) ? 'This session has ended.' : 'Your seat is confirmed. Entry opens 10 minutes before the scheduled start.'}</p> : isPending ? (
                     <div className="text-right">
                       <span className="inline-block px-4 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold mb-1">
                         Receipt Verification Pending
@@ -273,7 +277,7 @@ export default function SessionDetailPage({ params }: { params: Promise<{ id: st
                   <div className="flex items-start gap-2.5">
                     <ShieldCheck size={18} className="text-[#1E3B2E] shrink-0 mt-0.5" />
                     <div>
-                      <p className="font-bold text-stone-900">Encrypted Token Admission</p>
+                      <p className="font-bold text-stone-900">Signed session admission</p>
                       <p className="text-[11px] text-stone-500 mt-0.5">
                         Role-gated tokens minted by our secure server API ensure only verified students and designated teachers can enter.
                       </p>
@@ -304,7 +308,7 @@ export default function SessionDetailPage({ params }: { params: Promise<{ id: st
                   </div>
 
                   <a
-                    href="https://maps.google.com" 
+                    href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(session.location || 'Addis Ababa, Ethiopia')}`}
                     target="_blank" 
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 text-xs font-bold text-[#8C4B31] hover:underline"
@@ -320,9 +324,6 @@ export default function SessionDetailPage({ params }: { params: Promise<{ id: st
                   </span>
                   <p className="font-bold text-stone-900 text-sm mb-1">
                     {session.location || "Ethiopia Arenguade Paper Factory & Guild Academy"}
-                  </p>
-                  <p className="text-xs text-stone-600">
-                    Bole Subcity, Woreda 03, Industrial Converting Zone, Addis Ababa, Ethiopia
                   </p>
                 </div>
 

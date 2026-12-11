@@ -165,7 +165,9 @@ export async function DELETE(request: NextRequest) {
     }
 
     // Check if account is referenced by existing orders
-    const ordersCheck = await pool.query("SELECT COUNT(*) as count FROM public.orders WHERE bank_account_id = $1", [id]);
+    const ordersCheck = await pool.query(`SELECT (SELECT count(*) FROM public.orders WHERE bank_account_id=$1::uuid)
+      + (SELECT count(*) FROM public.product_payments WHERE bank_account_id=$1::uuid)
+      + (SELECT count(*) FROM public.designs WHERE specs_json->>'designated_bank_account_id'=$1::text OR specs_json->'balance_receipt'->>'bank_id'=$1::text) AS count`, [id]);
     const linkedCount = parseInt(ordersCheck.rows[0]?.count || "0", 10);
 
     if (linkedCount > 0) {
@@ -177,13 +179,13 @@ export async function DELETE(request: NextRequest) {
         action: "DEACTIVATE_BANK_ACCOUNT_HISTORICAL",
         entity: "bank_accounts",
         entityId: id,
-        metadata: { linked_orders: linkedCount, reason: "Preserve order history" },
+        metadata: { linked_records: linkedCount, reason: "Preserve settlement history" },
       });
 
       return NextResponse.json({
         success: true,
         deactivated: true,
-        message: "Account has linked orders; it has been deactivated to preserve order audit history.",
+        message: "This account has linked orders, quotes or receipts. It was deactivated to preserve the payment history.",
       });
     }
 

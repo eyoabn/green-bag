@@ -35,9 +35,16 @@ test.describe("Phase 2: Auth, Roles, Middleware & Navigation", () => {
     await page.fill('input[type="tel"]', phone);
     await page.fill('input[type="password"]', password);
 
+    const signupResponse=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/auth/signup' && r.request().method()==='POST');
     await page.click('button[type="submit"]');
+    const signup=await (await signupResponse).json();
+    if(signup.requiresEmailConfirmation){
+      await expect(page.getByRole('heading',{name:'Check your email'})).toBeVisible();
+      expect((await request.post('/api/auth/login',{data:{email:uniqueEmail,password}})).status()).toBe(401);
+      return; // The isolated inbox in tests/desk-ui/auth.spec.ts verifies the click-through.
+    }
 
-    // Should redirect to /dashboard
+    // Projects with email auto-confirm enabled establish a session immediately.
     await page.waitForURL(/\/dashboard/, { timeout: 10000 });
     await expect(page).toHaveURL(/\/dashboard/);
 

@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { BagTurntable } from "@/components/BagTurntable";
+import { EditorialReveal } from "@/components/EditorialReveal";
 import { useCurrency } from "@/components/CurrencyContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { sanitizeHref } from "@/utils/validation";
@@ -391,7 +392,7 @@ export default function HomeClient({
       <section className="py-12 md:py-16 bg-[#F9F6F0]">
         <div className="max-w-7xl mx-auto px-4 sm:px-8">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-6 md:mb-8 gap-4">
-            <div>
+            <EditorialReveal>
               <span className="text-xs font-bold tracking-widest text-[#8C4B31] uppercase">
                 <span className="md:hidden">{lang === "am" ? "የተመረጡ ሥራዎች • የኢትዮጵያ ምርቶች" : "Selected work • Made for Ethiopia’s originals"}</span>
                 <span className="hidden md:inline">{lang === "am" ? "የፋብሪካ ውጤቶች • ልዩ የደንበኞች ሥራዎች" : "Factory Deliverables • Bespoke Client Works"}</span>
@@ -402,7 +403,7 @@ export default function HomeClient({
               <p className="text-stone-600 text-xs sm:text-sm mt-1 max-w-2xl">
                 {lang === "am" ? t.products_subheading : (cmsContent.showcase_sub || "Real production runs manufactured exclusively for Ethiopian roasters, boutiques, and corporate clients. Every piece is tailor-made to brand specifications.")}
               </p>
-            </div>
+            </EditorialReveal>
 
             <Link 
               href="/products" 

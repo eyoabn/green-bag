@@ -153,6 +153,11 @@ textarea:focus-visible {
   box-shadow: 0 0 0 2px rgba(30, 59, 46, 0.15);
 }
 
+input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"] {
+  border-color: #b42325;
+  box-shadow: 0 0 0 1px #b42325;
+}
+
 /* Standardized App Card */
 .app-card {
   background-color: #FFFFFF;
@@ -1191,5 +1196,4 @@ textarea:focus-visible {
   color: var(--color-muted);
   font-size: 9px;
 }
-
 

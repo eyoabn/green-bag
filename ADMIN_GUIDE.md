@@ -7,13 +7,13 @@ Welcome to the **Ethiopia Arenguade Executive Administration Console**. This han
 ## 1. Accessing the Executive Portal
 
 1. Navigate to **`/login`** or click **Sign In** from the public homepage.
-2. Sign in with your administrator credentials:
-   - **Email:** `admin@arenguade.com`
-   - **Password:** `Password123!`
+2. Sign in with the administrator account assigned for this environment. Public signup creates a customer account.
 3. You will be automatically directed to the **Executive Command Center** at **`/admin`**.
 4. The desktop top bar and mobile header display your **Real-Time Notification Bell**, showing instant alerts whenever customers place orders, upload receipts, or submit custom packaging dielines.
 
 **Password recovery:** Open **Users & Staff → Pending Password Reset Requests** and choose **Send Reset Link** on the customer’s request. The system sends it to the registered inbox. If the mail service rejects it, the request stays pending for a retry. Staff do not need to copy or forward a link.
+
+**Quote and handoff:** On **Design Submissions**, select **Accept & Send Quote**. Incomplete or invalid entries are highlighted on that job and focus moves to the first field. When advancing to **Ready for Delivery**, enter the dispatch location. The customer is notified of the outstanding balance calculated from verified receipts; review their final transfer in **Payments**. Marking a job delivered does not credit money.
 
 ---
 

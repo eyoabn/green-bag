@@ -40,6 +40,9 @@ jobs:
       - name: Product workflow (disposable PostgreSQL)
         run: npm run test:products
 
+      - name: Stock, academy, storage and administrative workflows
+        run: npm run test:capabilities
+
       - name: Password recovery (disposable PostgreSQL and mail provider)
         run: npm run test:recovery
 

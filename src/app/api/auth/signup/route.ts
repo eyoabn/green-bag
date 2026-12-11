@@ -1,132 +1,34 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/utils/supabase/server";
-import { createAdminClient } from "@/utils/supabase/admin";
 import { checkRateLimit } from "@/utils/rateLimit";
-import { SignupSchema } from "@/utils/validation";
+import { fieldMessages, SignupSchema, sanitizeRelativeRedirect } from "@/utils/validation";
+import { activeProfile } from "@/utils/activeProfile";
+import { trustedSiteOrigin } from '@/utils/siteOrigin';
 
 export async function POST(request: NextRequest) {
-  const rl = await checkRateLimit(request, { limit: 10, windowMs: 60000, prefix: "auth:signup" });
-  if (!rl.allowed && rl.response) {
-    return rl.response;
-  }
-
+  const rl = await checkRateLimit(request, {limit:10,windowMs:60000,prefix:"auth:signup"});
+  if (rl.response) return rl.response;
+  const body = await request.json().catch(() => null);
+  const input = SignupSchema.safeParse(body);
+  if (!input.success) return NextResponse.json({error:"Check the highlighted fields.",fields:fieldMessages(input.error.issues)},{status:400});
+  const {email,password,fullName,phone} = input.data;
   try {
-    const rawBody = await request.json().catch(() => ({}));
-    const parseRes = SignupSchema.safeParse(rawBody);
-    if (!parseRes.success) {
-      return NextResponse.json(
-        { error: parseRes.error.issues[0]?.message || "Invalid registration details." },
-        { status: 400 }
-      );
+    const client = await createClient();
+    // Public registration must respect the project's email policy. Staff provisioning is separate.
+    const site = trustedSiteOrigin();
+    const redirect = site ? new URL("/auth/confirmed", site) : null;
+    if (redirect) redirect.searchParams.set("returnTo",sanitizeRelativeRedirect(body.returnTo,"/dashboard"));
+    const {data,error} = await client.auth.signUp({email,password,options:{data:{full_name:fullName,phone:phone || ""},
+      ...(redirect ? { emailRedirectTo:redirect.href } : {})}});
+    if (error) {
+      if (error.code === "user_already_exists" || error.code === "email_exists") return NextResponse.json({error:"Use the sign-in link for an existing account.",fields:{email:"This email is already registered. Sign in or reset your password."}},{status:409});
+      if (error.code === "weak_password") return NextResponse.json({error:"Choose a stronger password.",fields:{password:error.message}},{status:422});
+      if (error.status === 429) return NextResponse.json({error:"Please wait before requesting another confirmation email."},{status:429});
+      return NextResponse.json({error:"Registration is temporarily unavailable. Please try again."},{status:503});
     }
-    const { email, password, fullName, phone } = parseRes.data;
-
-    const trimmedEmail = email.trim().toLowerCase();
-    const displayName = (fullName && fullName.trim()) || trimmedEmail.split("@")[0];
-    const phoneNum = (phone && phone.trim()) || "";
-
-    let userId: string | null = null;
-    let adminFallbackNeeded = false;
-
-    if (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) {
-      const admin = createAdminClient();
-      const { data: created, error: createError } = await admin.auth.admin.createUser({
-        email: trimmedEmail,
-        password: String(password),
-        email_confirm: true,
-        user_metadata: {
-          full_name: displayName,
-          phone: phoneNum,
-          role: "customer",
-        },
-      });
-
-      if (createError || !created?.user) {
-        const msg = (createError?.message || "").toLowerCase();
-        if (msg.includes("already registered") || msg.includes("already exists") || msg.includes("duplicate")) {
-          return NextResponse.json(
-            { error: "An account with this email address already exists. Please sign in." },
-            { status: 400 }
-          );
-        }
-        console.warn("Signup admin.createUser failed, falling back to standard signUp:", createError?.message);
-        adminFallbackNeeded = true;
-      } else {
-        userId = created.user.id;
-      }
-    } else {
-      adminFallbackNeeded = true;
-    }
-
-    const supabase = await createClient();
-
-    if (adminFallbackNeeded) {
-      const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
-        email: trimmedEmail,
-        password: String(password),
-        options: {
-          data: {
-            full_name: displayName,
-            phone: phoneNum,
-          },
-        },
-      });
-
-      if (signUpError || !signUpData?.user) {
-        const msg = (signUpError?.message || "").toLowerCase();
-        if (msg.includes("already registered") || msg.includes("already exists") || msg.includes("duplicate")) {
-          return NextResponse.json(
-            { error: "An account with this email address already exists. Please sign in." },
-            { status: 400 }
-          );
-        }
-        console.error("Signup supabase.auth.signUp error:", signUpError?.message);
-        return NextResponse.json(
-          { error: signUpError?.message || "Unable to complete registration. Please try again." },
-          { status: signUpError?.status && signUpError.status < 500 ? signUpError.status : 500 }
-        );
-      }
-
-      if (!signUpData.session) {
-        return NextResponse.json({
-          success: true,
-          requiresEmailConfirmation: true,
-          message: "Account created! Please check your email to confirm your account before signing in.",
-        });
-      }
-
-      return NextResponse.json({
-        success: true,
-        user: {
-          id: signUpData.user.id,
-          email: trimmedEmail,
-          full_name: displayName,
-          phone: phoneNum,
-          role: "customer",
-        },
-      });
-    }
-
-    await supabase.auth.signInWithPassword({
-      email: trimmedEmail,
-      password: String(password),
-    });
-
-    return NextResponse.json({
-      success: true,
-      user: {
-        id: userId,
-        email: trimmedEmail,
-        full_name: displayName,
-        phone: phoneNum,
-        role: "customer",
-      },
-    });
-  } catch (err: any) {
-    console.error("Signup API error:", err);
-    return NextResponse.json(
-      { error: "Unable to complete registration. Please try again." },
-      { status: 500 }
-    );
-  }
+    if (!data.user) return NextResponse.json({error:"Registration could not be confirmed. Please try again."},{status:503});
+    if (!data.session) return NextResponse.json({success:true,requiresEmailConfirmation:true,message:"Check your inbox. If this address is new, confirm it using the email link, then sign in. If you already have an account, sign in directly."});
+    const profile = await activeProfile(client,data.user);
+    return profile.ok ? NextResponse.json({success:true,user:profile.user},{headers:{"Cache-Control":"private, no-store"}}) : NextResponse.json({error:profile.error},{status:profile.status});
+  } catch { return NextResponse.json({error:"Could not reach the registration service. Please try again."},{status:503}); }
 }

@@ -36,10 +36,14 @@ export async function updateSession(request: NextRequest) {
   }
 
   const pathname = request.nextUrl.pathname
+  const loginUrl = () => {
+    const url=request.nextUrl.clone(); url.pathname='/login'; url.search='';
+    url.searchParams.set('returnTo',pathname+request.nextUrl.search); return url
+  }
   // Recovery establishes its own identity; an unrelated cookie must not
   // refresh a session, personalize the screen, or redirect to the admin portal.
-  if (['/forgot-password', '/reset-password', '/api/auth/forgot-password', '/api/auth/reset-password'].includes(pathname) ||
-      (pathname === '/login' && request.nextUrl.searchParams.get('flow') === 'recovery')) {
+  if (['/forgot-password', '/reset-password', '/auth/confirmed', '/api/auth/forgot-password', '/api/auth/reset-password'].includes(pathname) ||
+      (pathname === '/login' && (request.nextUrl.searchParams.get('flow') === 'recovery' || request.nextUrl.searchParams.has('confirmation')))) {
     return supabaseResponse
   }
   const hasSupabaseSessionCookie = request.cookies
@@ -54,10 +58,7 @@ export async function updateSession(request: NextRequest) {
       pathname.startsWith('/dashboard') ||
       pathname.startsWith('/profile')
     ) {
-      const url = request.nextUrl.clone()
-      url.pathname = '/login'
-      url.searchParams.set('returnTo', pathname)
-      return NextResponse.redirect(url)
+      return NextResponse.redirect(loginUrl())
     }
     return supabaseResponse
   }
@@ -181,10 +182,7 @@ export async function updateSession(request: NextRequest) {
     // 3. /admin/* route protection (admin only)
     if (pathname.startsWith('/admin')) {
       if (!user) {
-        const url = request.nextUrl.clone()
-        url.pathname = '/login'
-        url.searchParams.set('returnTo', pathname)
-        return makeRedirect(url)
+        return makeRedirect(loginUrl())
       }
       if (role !== 'admin') {
         const url = request.nextUrl.clone()
@@ -196,10 +194,7 @@ export async function updateSession(request: NextRequest) {
     // 4. /teacher/* route protection (teacher & admin only)
     if (pathname.startsWith('/teacher')) {
       if (!user) {
-        const url = request.nextUrl.clone()
-        url.pathname = '/login'
-        url.searchParams.set('returnTo', pathname)
-        return makeRedirect(url)
+        return makeRedirect(loginUrl())
       }
       if (role !== 'teacher' && role !== 'admin') {
         const url = request.nextUrl.clone()
@@ -211,10 +206,7 @@ export async function updateSession(request: NextRequest) {
     // 5. /dashboard/* & /profile route protection (any authenticated active user)
     if (pathname.startsWith('/dashboard') || pathname.startsWith('/profile')) {
       if (!user) {
-        const url = request.nextUrl.clone()
-        url.pathname = '/login'
-        url.searchParams.set('returnTo', pathname)
-        return makeRedirect(url)
+        return makeRedirect(loginUrl())
       }
     }
 

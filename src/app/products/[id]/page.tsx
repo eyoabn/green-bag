@@ -3,7 +3,6 @@
 import { useState, useEffect, use } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { 
   ArrowLeft, 
   CheckCircle2, 
@@ -23,7 +22,6 @@ import {
   Minus,
   Check
 } from "lucide-react";
-import { createClient } from "@/utils/supabase/client";
 import { useLanguage } from "@/context/LanguageContext";
 import { useCart } from "@/context/CartContext";
 import { normalizeProductType, studioLink, type ProductType } from "@/utils/productTypes";
@@ -54,38 +52,29 @@ export interface ProductDetail {
 export default function ProductDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const resolvedParams = use(params);
   const productId = resolvedParams.id;
-  const router = useRouter();
   const { lang, t } = useLanguage();
   const { addItem, setIsCartOpen } = useCart();
 
   const [product, setProduct] = useState<ProductDetail | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [loadError,setLoadError]=useState("");
+  const [attempt,setAttempt]=useState(0);
   const [selectedImage, setSelectedImage] = useState<string>("/images/photo_6_2026-09-05_00-36-03.jpg");
   const [lightboxOpen, setLightboxOpen] = useState<boolean>(false);
   const [cartQty, setCartQty] = useState<number>(1);
   const [addedToCart, setAddedToCart] = useState<boolean>(false);
 
   useEffect(() => {
+    const abort=new AbortController();
     async function loadProduct() {
-      setLoading(true);
+      setLoading(true);setLoadError("");setProduct(null);
 
       try {
-        let dbProduct: any = null;
-        const res = await fetch(`/api/products/${productId}`);
-        if (res.ok) {
-          const json = await res.json();
-          dbProduct = json.product;
-        }
-
-        if (!dbProduct) {
-          const supabase = createClient();
-          const { data } = await supabase
-            .from("products")
-            .select("*")
-            .eq("id", productId)
-            .maybeSingle();
-          dbProduct = data;
-        }
+        const res=await fetch(`/api/products/${productId}`,{signal:abort.signal});
+        if(res.status===404) return;
+        if(!res.ok) throw new Error('Product details are temporarily unavailable.');
+        const {product:dbProduct}=await res.json();
+        if(abort.signal.aborted) return;
 
         if (dbProduct) {
           const detail: ProductDetail = {
@@ -116,15 +105,16 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
           setProduct(detail);
           setSelectedImage(detail.image);
         }
-      } catch (err) {
-        console.error("Failed to load product showcase:", err);
+      } catch {
+        if(!abort.signal.aborted) setLoadError('The catalog could not load this item. Please try again.');
       } finally {
-        setLoading(false);
+        if(!abort.signal.aborted) setLoading(false);
       }
     }
 
     loadProduct();
-  }, [productId]);
+    return ()=>abort.abort();
+  }, [productId,attempt]);
 
   if (loading) {
     return (
@@ -142,8 +132,9 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
       <div className="min-h-screen bg-[#F9F6F0] pt-28 pb-16 px-4">
         <div className="max-w-md mx-auto bg-white p-8 rounded-3xl border border-stone-200 text-center space-y-4">
           <FileText size={40} className="text-stone-400 mx-auto" />
-          <h2 className="font-serif text-xl font-bold text-stone-900">Showcase Item Not Found</h2>
-          <p className="text-xs text-stone-500">This packaging piece may have been updated or archived.</p>
+          <h2 className="font-serif text-xl font-bold text-stone-900">{loadError ? 'Product details unavailable' : 'Showcase Item Not Found'}</h2>
+          <p className="text-xs text-stone-500">{loadError || 'This packaging piece may have been updated or archived.'}</p>
+          {loadError && <button onClick={()=>setAttempt(n=>n+1)} className="btn-secondary">Retry</button>}
           <Link
             href="/products"
             className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-[#1E3B2E] text-white text-xs font-bold hover:bg-[#8C4B31] transition-colors"
@@ -420,14 +411,12 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
 
                 <div className="pt-1">
                   {product.is_available ? (
-                    <button
-                      type="button"
-                      onClick={() => router.push(commissionUrl)}
+                    <Link href={commissionUrl}
                       className="w-full py-4 text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 bg-[#8C4B31] hover:bg-[#A3593B] text-white rounded-full transition-all shadow-md cursor-pointer"
                     >
                       <PenTool size={15} />
                       <span>{lang === "am" ? "ይህንን ዲዛይን በራስዎ ሎጎ ይዘዙ" : "Request Custom Production"}</span>
-                    </button>
+                    </Link>
                   ) : (
                     <button
                       disabled

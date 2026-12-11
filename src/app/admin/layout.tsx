@@ -171,13 +171,13 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       
       {/* Mobile Top Header */}
       <div className="md:hidden bg-white px-6 py-4 border-b border-stone-200 flex items-center justify-between sticky top-0 z-30 shadow-sm">
-        <div className="flex items-center gap-2.5">
+        <div className="flex min-w-0 items-center gap-2.5">
           <div className="w-9 h-9 rounded-xl bg-[#FAF7F2] border border-stone-200/80 p-0.5 flex items-center justify-center shrink-0 shadow-2xs overflow-hidden">
             <BrandMark className="h-8 w-6" />
           </div>
-          <div>
+          <div className="min-w-0">
             <span className="font-serif font-bold text-stone-900 text-sm block leading-tight">{BRAND_CONFIG.shortName} Admin</span>
-            <span className="text-[10px] text-stone-500">{currentUser.full_name}</span>
+            <span title={currentUser.full_name} className="block truncate text-[10px] text-stone-500">{currentUser.full_name}</span>
           </div>
         </div>
 
@@ -304,14 +304,14 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               <div className="w-8 h-8 rounded-full bg-[#1E3B2E] text-[#E0B382] flex items-center justify-center font-bold text-xs">
                 {currentUser.full_name?.charAt(0) || "A"}
               </div>
-              <span className="text-xs font-bold text-stone-800">{currentUser.full_name}</span>
+              <span title={currentUser.full_name} className="max-w-24 truncate text-xs font-bold text-stone-800 xl:max-w-48">{currentUser.full_name}</span>
             </div>
           </div>
         </header>
 
-        <main className="flex-1 min-w-0 w-full max-w-full overflow-x-hidden p-3.5 sm:p-6 md:p-8 pb-24 md:pb-8">
+        <div className="flex-1 min-w-0 w-full max-w-full p-3.5 sm:p-6 md:p-8 pb-24 md:pb-8">
           {children}
-        </main>
+        </div>
 
         {/* Mobile Primary Bottom Tab Navigation */}
         <MobileBottomNav role="admin" />

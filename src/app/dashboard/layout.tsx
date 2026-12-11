@@ -201,10 +201,10 @@ function DashboardLayoutContent({ children }: { children: React.ReactNode }) {
       {/* Main Content Stage */}
       <div className="flex-1 min-w-0 w-full max-w-full overflow-x-hidden md:ml-64 flex flex-col min-h-screen">
         <header className="hidden md:flex h-16 bg-white border-b border-stone-200 px-8 items-center justify-between sticky top-0 z-20">
-          <div className="flex items-center gap-2 text-xs">
+          <div className="flex min-w-0 items-center gap-2 text-xs">
             <span className="font-semibold uppercase tracking-wider text-stone-400">Customer Portal</span>
             <span className="text-stone-300">/</span>
-            <span className="font-bold text-stone-800 capitalize">
+            <span className="truncate font-bold text-stone-800 capitalize">
               {pathname === "/dashboard" ? "Overview" : pathname.replace("/dashboard/", "").replace(/-/g, " ")}
             </span>
           </div>
@@ -216,9 +216,9 @@ function DashboardLayoutContent({ children }: { children: React.ReactNode }) {
             </Link>
           </div>
         </header>
-        <main className="flex-1 min-w-0 w-full max-w-full overflow-x-hidden p-3.5 sm:p-6 md:p-8 pb-24 md:pb-8">
+        <div className="flex-1 min-w-0 w-full max-w-full p-3.5 sm:p-6 md:p-8 pb-24 md:pb-8">
           {children}
-        </main>
+        </div>
       </div>
 
       {/* Mobile Primary Bottom Tab Navigation */}

@@ -2,6 +2,7 @@
 
 import { useState, use } from "react";
 import { useDeskResource } from "@/components/useDeskResource";
+import { etb, settlementSummary } from "@/utils/settlement";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { uploadFileSafely } from "@/utils/fileUpload";
@@ -142,7 +143,10 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     );
   }
 
-  const customDesign = order.order_items?.find((i:{custom_design_id?:string})=>i.custom_design_id)?.custom_design_id;
+  const designItem = order.order_items?.find((i:{custom_design_id?:string})=>i.custom_design_id);
+  const customDesign = designItem?.custom_design_id;
+  const atHandoff = ["ready","delivered","completed"].includes(order.status);
+  const balance = settlementSummary(order,designItem?.designs?.balance_receipt?.status);
   const currentStepIdx = ORDER_STEPS.findIndex(s => s.key === (order.status === "delivered" ? "completed" : order.status));
   const isRejected = order.status === "rejected";
   const isCancelled = order.status === "cancelled";
@@ -153,7 +157,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     <div className="flex flex-col max-w-4xl mx-auto space-y-6 pb-12 w-full min-w-0 overflow-x-hidden">
       
       {/* Back button & Title */}
-      {customDesign && <Link className="btn-primary" href={`/dashboard/designs?id=${customDesign}`}>Open design · Payment details &amp; factory tracking →</Link>}
+      {customDesign && !atHandoff && <Link className="btn-primary" href={`/dashboard/designs?id=${customDesign}`}>Open design · Payment details &amp; factory tracking →</Link>}
       <div>
         <Link
           href="/dashboard/orders"
@@ -197,6 +201,11 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         </div>
       </div>
 
+      {atHandoff && <section className="min-w-0 space-y-2 rounded-2xl border border-[#cfc5ad] bg-[#faf6e9] p-4" aria-label="Delivery payment">
+        <h2 className="font-serif text-xl font-bold text-[#1e3b2e]">{balance.state==='paid' ? 'Paid in full' : balance.state==='review' ? 'Final receipt under review' : customDesign && balance.state==='due' ? `Final balance due: ${etb(balance.due!)}` : 'Payment record'}</h2>
+        <p className="text-sm text-stone-700">{balance.state==='paid' ? 'No further payment is required for this order.' : balance.state==='review' ? 'The factory has your receipt. Please do not pay again.' : customDesign && balance.state==='due' ? 'Use the company bank details on your design and attach your final receipt.' : 'Contact the factory to reconcile the payment record before making a transfer.'}</p>
+        {customDesign && <Link className="btn-primary" href={`/dashboard/designs?id=${customDesign}#settlement-${customDesign}`}>{balance.state==='due' ? 'View payment details & submit receipt' : 'View design & payment record'}</Link>}
+      </section>}
       {actionSuccess && (
         <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2 font-medium animate-fadeIn">
           <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />

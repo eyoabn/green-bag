@@ -8,11 +8,11 @@ Welcome to the Ethiopia Arenguade Paper Product platform operations guide. This 
 
 **Forgot your password?** Select **Forgot password?** on the sign-in screen and enter your registered email. After approval, open the latest message in that inbox, set your new password, then choose **Sign in**. If a link has expired or has already been used, the reset screen lets you request another.
 
-### 1. Order Custom Paper Bags or Packaging
-1. Open the **Shop** tab from the bottom navigation bar (or top menu).
-2. Tap on your desired bag type (e.g. *Kraft Carry Bags* or *Takeout Sacks*).
-3. Choose your quantity and enter your delivery address in Addis Ababa.
-4. Transfer payment via **CBE** or **Telebirr**, upload your receipt screenshot, and tap **"Confirm Order"**.
+### 1. Order custom packaging
+1. Open the catalog, choose a structure and select **Request Custom Production**, or start a design brief directly.
+2. Submit the dimensions, quantity, contact and destination. The factory returns a quote, deposit, lead time and bank details.
+3. On **My Custom Designs & Orders**, transfer the deposit and attach the receipt and reference. Production starts after the factory verifies it.
+4. When the batch is ready, open the notification to see any **final balance due**. Submit the final receipt and choose factory pickup or direct delivery. If a receipt is already under review, wait for the decision instead of transferring again.
 
 ### 2. Track Your Order Status
 1. Tap the **Orders** tab in the bottom bar.

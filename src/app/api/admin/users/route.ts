@@ -304,6 +304,18 @@ export async function DELETE(request: NextRequest) {
     try {
       await client.query("BEGIN");
 
+      // Preserve paid registrations and their original verifier, including rows with cascading account FKs.
+      await client.query("SELECT id FROM public.profiles WHERE id=$1 FOR UPDATE",[userId]);
+      const history = await client.query(`SELECT 1 FROM public.orders WHERE buyer_id=$1 OR verified_by=$1
+        UNION ALL SELECT 1 FROM public.enrollments WHERE student_id=$1 OR verified_by=$1
+        UNION ALL SELECT 1 FROM public.designs WHERE submitted_by=$1
+        UNION ALL SELECT 1 FROM public.product_payments WHERE verified_by=$1
+        UNION ALL SELECT 1 FROM public.class_sessions WHERE teacher_id=$1 AND status IN ('live','scheduled') LIMIT 1`,[userId]);
+      if (history.rowCount) {
+        await client.query("ROLLBACK");
+        return NextResponse.json({error:"This account has business records or assigned workshops. Deactivate it to preserve the history."},{status:409});
+      }
+
       // 2. Unassign from any class sessions where they are the instructor
       await client.query("UPDATE public.class_sessions SET teacher_id = NULL WHERE teacher_id = $1", [userId]);
 

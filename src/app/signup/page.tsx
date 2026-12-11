@@ -1,258 +1,59 @@
 "use client";
 
-import { useState, Suspense } from "react";
+import { Suspense, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { ArrowRight, BookOpen, ShoppingBag } from "lucide-react";
 import { BrandSignature } from "@/components/BrandMark";
 import { BRAND_CONFIG } from "@/config/brand";
-import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowRight, Sparkles, CheckCircle2, AlertCircle, ShieldCheck, ShoppingBag, BookOpen } from "lucide-react";
-import { setLocalUser, AppUser } from "@/utils/auth";
-import { sanitizeRelativeRedirect } from "@/utils/validation";
+import { setLocalUser } from "@/utils/auth";
+import { SignupSchema, fieldMessages, sanitizeRelativeRedirect } from "@/utils/validation";
+import { FieldFeedback, fieldProps, focusField, type FieldErrors } from "@/components/FieldFeedback";
 
-function SignupFormContent() {
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const returnTo = searchParams?.get("returnTo") || null;
-  const [accountType, setAccountType] = useState<"buyer" | "student">("buyer");
-  const [fullName, setFullName] = useState("");
-  const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("");
-  const [password, setPassword] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
-  const [errorMessage, setErrorMessage] = useState("");
-  const [successMessage, setSuccessMessage] = useState("");
+const fields = [
+  {key:"fullName",label:"Full name / business name",type:"text",complete:"name",max:100},
+  {key:"email",label:"Email address",type:"email",complete:"email",max:254},
+  {key:"phone",label:"Phone number (optional)",type:"tel",complete:"tel",max:30},
+  {key:"password",label:"Password (8–128 characters)",type:"password",complete:"new-password",max:128},
+] as const;
 
-  const completeSignup = (user: AppUser) => {
-    setLocalUser(user);
-    router.push(returnTo ? sanitizeRelativeRedirect(returnTo, "/dashboard") : "/dashboard");
-  };
-
-  const handleSignup = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsLoading(true);
-    setErrorMessage("");
-    setSuccessMessage("");
-
-    if (password.length < 8) {
-      setErrorMessage("Password must be at least 8 characters long.");
-      setIsLoading(false);
-      return;
-    }
-
-    const trimmedEmail = email.trim().toLowerCase();
-
+function SignupForm() {
+  const params = useSearchParams();
+  const [student,setStudent] = useState(false);
+  const [values,setValues] = useState({fullName:"",email:"",phone:"",password:""});
+  const [errors,setErrors] = useState<FieldErrors>({});
+  const [message,setMessage] = useState("");
+  const [confirmation,setConfirmation] = useState("");
+  const [busy,setBusy] = useState(false);
+  const target = sanitizeRelativeRedirect(params.get("returnTo"),student ? "/dashboard/classes" : "/dashboard");
+  const signIn = `/login?returnTo=${encodeURIComponent(target)}`;
+  function report(next:FieldErrors) { setErrors(next);const first=fields.find(f=>next[f.key]);if(first) focusField(`signup-${first.key}`); }
+  async function submit(e: React.FormEvent) {
+    e.preventDefault(); if (busy) return;
+    setMessage("");
+    const parsed=SignupSchema.safeParse(values);
+    if (!parsed.success) {report(fieldMessages(parsed.error.issues));return;}
+    setErrors({});setBusy(true);
     try {
-      const res = await fetch("/api/auth/signup", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: trimmedEmail,
-          password,
-          fullName: fullName.trim(),
-          phone: phone.trim(),
-        }),
-      });
-
-      const resJson = await res.json().catch(() => null);
-
-      if (res.ok && resJson?.success && resJson?.requiresEmailConfirmation) {
-        setSuccessMessage(
-          resJson.message || "Account created! Please check your email to confirm your account before signing in."
-        );
-        setIsLoading(false);
-        return;
-      }
-
-      if (res.ok && resJson?.success && resJson?.user) {
-        completeSignup(resJson.user);
-        return;
-      }
-
-      if (resJson?.error) {
-        setErrorMessage(String(resJson.error));
-        setIsLoading(false);
-        return;
-      }
-
-      throw new Error("Unable to complete registration. Please try again.");
-    } catch (networkErr: unknown) {
-      const message = networkErr instanceof Error ? networkErr.message : "Registration failed. Please check connection.";
-      setErrorMessage(message);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  return (
-    <div className="flex flex-col min-h-screen pt-24 pb-16 bg-[#F9F6F0] items-center justify-center px-4">
-      <div className="w-full max-w-md bg-white p-8 md:p-10 rounded-3xl border border-stone-200 shadow-xl relative overflow-hidden">
-        
-        {/* Subtle Background Glow */}
-        <div className="absolute top-0 right-0 w-36 h-36 bg-[#8C4B31]/5 rounded-bl-full pointer-events-none" />
-
-        <div className="text-center mb-6 flex flex-col items-center">
-          <Link href="/" className="mb-3 inline-block hover:opacity-90 transition-opacity">
-            <BrandSignature />
-          </Link>
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#1E3B2E]/10 text-[#1E3B2E] text-xs font-bold uppercase tracking-wider mb-2">
-            <Sparkles size={13} />
-            <span>Create Your Account</span>
-          </div>
-          <h1 className="font-serif text-3xl font-bold text-stone-900 mb-2">Join {BRAND_CONFIG.shortName}</h1>
-          <p className="text-xs text-stone-500">
-            Order custom packaging bags, submit bespoke dielines, and register for craft workshops.
-          </p>
-        </div>
-
-        {errorMessage && (
-          <div className="mb-5 p-3.5 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
-            <AlertCircle size={16} className="shrink-0" />
-            <span>{errorMessage}</span>
-          </div>
-        )}
-
-        {successMessage && (
-          <div className="mb-5 p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2 font-medium">
-            <CheckCircle2 size={16} className="shrink-0 text-emerald-600" />
-            <span>{successMessage}</span>
-          </div>
-        )}
-        
-        <form onSubmit={handleSignup} className="flex flex-col gap-3.5 text-xs">
-          {/* Account Type Selection: Buyer vs Student */}
-          <div>
-            <label className="block font-bold text-stone-700 uppercase tracking-wider mb-1.5">
-              I Am Registering As
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setAccountType("buyer")}
-                className={`py-2.5 px-3 rounded-xl border text-left transition-all flex items-center gap-2.5 cursor-pointer ${
-                  accountType === "buyer"
-                    ? "border-[#1E3B2E] bg-[#1E3B2E] text-white shadow-sm"
-                    : "border-stone-200 bg-[#FAF7F2] text-stone-700 hover:bg-stone-100"
-                }`}
-              >
-                <ShoppingBag size={16} className={accountType === "buyer" ? "text-white" : "text-[#1E3B2E]"} />
-                <div>
-                  <p className="font-bold text-[11px] leading-tight">Packaging Buyer</p>
-                  <p className={`text-[9px] ${accountType === "buyer" ? "text-white/80" : "text-stone-400"}`}>Order Bags & Dielines</p>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setAccountType("student")}
-                className={`py-2.5 px-3 rounded-xl border text-left transition-all flex items-center gap-2.5 cursor-pointer ${
-                  accountType === "student"
-                    ? "border-[#8C4B31] bg-[#8C4B31] text-white shadow-sm"
-                    : "border-stone-200 bg-[#FAF7F2] text-stone-700 hover:bg-stone-100"
-                }`}
-              >
-                <BookOpen size={16} className={accountType === "student" ? "text-white" : "text-[#8C4B31]"} />
-                <div>
-                  <p className="font-bold text-[11px] leading-tight">Academy Student</p>
-                  <p className={`text-[9px] ${accountType === "student" ? "text-white/80" : "text-stone-400"}`}>Attend Workshops</p>
-                </div>
-              </button>
-            </div>
-          </div>
-
-          <div>
-            <label className="block font-bold text-stone-700 uppercase tracking-wider mb-1">
-              Full Name / Business Name
-            </label>
-            <input 
-              type="text" 
-              required
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              className="w-full border border-stone-300 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-[#8C4B31]/30 bg-[#FAF7F2] text-stone-900"
-              placeholder="e.g. Selam Kebede"
-            />
-          </div>
-          
-          <div>
-            <label className="block font-bold text-stone-700 uppercase tracking-wider mb-1">
-              Email Address
-            </label>
-            <input 
-              type="email" 
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="w-full border border-stone-300 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-[#8C4B31]/30 bg-[#FAF7F2] text-stone-900"
-              placeholder="you@domain.com"
-            />
-          </div>
-
-          <div>
-            <label className="block font-bold text-stone-700 uppercase tracking-wider mb-1">
-              Phone Number (CBE / Telebirr)
-            </label>
-            <input 
-              type="tel" 
-              required
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              className="w-full border border-stone-300 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-[#8C4B31]/30 bg-[#FAF7F2] text-stone-900"
-              placeholder="+251 911 000 000"
-            />
-          </div>
-          
-          <div>
-            <label className="block font-bold text-stone-700 uppercase tracking-wider mb-1">
-              Password (min. 6 characters)
-            </label>
-            <input 
-              type="password" 
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full border border-stone-300 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-[#8C4B31]/30 bg-[#FAF7F2] text-stone-900"
-              placeholder="••••••••"
-            />
-          </div>
-          
-          <button 
-            type="submit"
-            disabled={isLoading}
-            className="w-full bg-[#1E3B2E] hover:bg-[#8C4B31] text-white py-3.5 mt-2 rounded-full font-bold tracking-wider uppercase transition-all shadow-md flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
-          >
-            {isLoading ? (
-              <span>Creating Your Account...</span>
-            ) : (
-              <>
-                <span>Complete Registration</span>
-                <ArrowRight size={15} />
-              </>
-            )}
-          </button>
-        </form>
-
-        <div className="mt-6 pt-4 border-t border-stone-200 flex flex-col items-center gap-2">
-          <div className="text-center text-xs text-stone-500">
-            Already registered?{" "}
-            <Link href="/login" className="text-[#8C4B31] font-bold hover:underline">
-              Sign in to your account
-            </Link>
-          </div>
-
-          <div className="text-center text-[11px] text-stone-400 flex items-center gap-1.5 mt-1">
-            <ShieldCheck size={13} className="text-[#1E3B2E]" />
-            <span>Teachers and staff accounts are provisioned exclusively by Plant Management.</span>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
+      const res=await fetch("/api/auth/signup",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...parsed.data,returnTo:target})});
+      const data=await res.json();
+      if (!res.ok) { if (data.fields) report(data.fields); else setMessage(data.error || "Could not create the account. Please retry.");return; }
+      setValues(v=>({...v,password:""}));
+      if (data.requiresEmailConfirmation) { setConfirmation(data.message);return; }
+      if (data.success && data.user) { setLocalUser(data.user);window.location.assign(target);return; }
+      setMessage("Could not confirm the new session. Please sign in.");
+    } catch { setMessage("Could not reach the registration service. Your details are still here."); }
+    finally { setBusy(false); }
+  }
+  return <div className="grid min-h-svh place-items-center px-4 py-10"><section className="w-full min-w-0 max-w-md rounded-3xl border border-stone-200 bg-white p-6 shadow-lg sm:p-9">
+    <div className="mb-6 text-center"><Link href="/"><BrandSignature /></Link><h1 className="mt-5 font-serif text-3xl font-bold text-[#1e3b2e]">{confirmation ? "Check your email" : `Join ${BRAND_CONFIG.shortName}`}</h1></div>
+    {confirmation ? <><p role="status" className="rounded-xl bg-emerald-50 p-4 text-sm text-emerald-900">{confirmation}</p><Link href={signIn} className="btn-primary mt-5 w-full">Continue to sign in</Link></> : <>
+      <form onSubmit={submit} noValidate className="space-y-4"><fieldset><legend className="mb-2 text-sm font-semibold">Where would you like to start?</legend><div className="grid grid-cols-2 gap-2">{([false,true] as const).map(s=><button key={String(s)} type="button" aria-pressed={student===s} onClick={()=>setStudent(s)} className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border p-2 text-xs font-semibold ${student===s ? 'bg-[#1e3b2e] text-white' : 'border-stone-300'}`}>{s ? <BookOpen size={16}/> : <ShoppingBag size={16}/>}{s ? "Academy student" : "Packaging buyer"}</button>)}</div><p className="mt-1 text-xs text-stone-600">One account gives you access to both.</p></fieldset>
+      {fields.map(f=><div key={f.key}><label htmlFor={`signup-${f.key}`} className="mb-1 block text-sm font-semibold">{f.label}</label><input {...fieldProps(`signup-${f.key}`,errors[f.key])} name={f.key} type={f.type} autoComplete={f.complete} maxLength={f.max} required={f.key!=="phone"} className="form-input" value={values[f.key]} onChange={e=>{setValues({...values,[f.key]:e.target.value});setErrors({...errors,[f.key]:undefined});}}/><FieldFeedback id={`signup-${f.key}`} message={errors[f.key]}/></div>)}
+      {message && <p role="alert" className="text-sm text-red-800">{message}</p>}
+      <button disabled={busy} type="submit" className="btn-primary w-full">{busy ? "Creating account…" : "Complete registration"}<ArrowRight size={16}/></button></form>
+      <p className="mt-5 text-center text-sm">Already registered? <Link href={signIn} className="font-semibold text-[#83462f] underline">Sign in</Link></p></>}
+  </section></div>;
 }
 
-export default function SignupPage() {
-  return (
-    <Suspense fallback={<div className="min-h-screen bg-[#F9F6F0] flex items-center justify-center text-stone-500 text-xs">Loading registration...</div>}>
-      <SignupFormContent />
-    </Suspense>
-  );
-}
+export default function SignupPage() { return <Suspense fallback={<p role="status">Loading registration…</p>}><SignupForm/></Suspense>; }

@@ -122,6 +122,7 @@ test("Design: full happy path from new -> quoted -> accepted -> payment -> produ
     payload: {
       quoted_price: 25000,
       deposit_amount: 12500,
+      bank_account_id: "cb954347-a019-43dd-94f9-ccfda9fbaedf",
       expected_production_time: "7-10 business days",
       location: "Adama prepress",
       expected_date: "2027-01-12",

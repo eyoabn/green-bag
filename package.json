@@ -12,10 +12,13 @@
     "products:db": "node scripts/product-release.js",
     "operations:db": "node scripts/product-release.js --operations",
     "operations:check": "node scripts/check-operations.cjs",
+    "check:live-class": "node scripts/check-live-class.cjs",
     "test:products": "node --test tests/unit/order-workflow.test.mjs tests/integration/product-workflow.test.cjs",
     "test:recovery": "node --test tests/integration/password-recovery.test.cjs",
+    "test:capabilities": "node --test tests/integration/requirements.test.cjs",
     "test:product-ui": "playwright test --config playwright.products.config.ts",
     "test:desks": "playwright test --config playwright.desks.config.ts",
+    "verify:release": "npm run lint && npm run typecheck && npm run test:products && npm run test:capabilities && npm run test:recovery && npm run build && npm run test:product-ui && npm run test:desks",
     "test:db": "node tests/db/rls-and-constraints.test.js",
     "test:e2e": "playwright test"
   },

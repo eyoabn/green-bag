@@ -13,7 +13,6 @@ You MUST add these in your **Vercel project dashboard → Settings → Environme
 | `LIVEKIT_API_KEY` | LiveKit server API key (server-side only) |
 | `LIVEKIT_API_SECRET` | LiveKit server API secret (server-side only) |
 | `NEXT_PUBLIC_LIVEKIT_URL` | LiveKit websocket URL (e.g. `wss://your-project.livekit.cloud`) |
-| `ADMIN_SECURITY_KEYS` | Comma-separated admin registration keys |
 | `DATABASE_URL` | Supabase pooler connection string (for direct queries) |
 | `DIRECT_URL` | Supabase direct connection string |
 
@@ -24,6 +23,10 @@ You MUST add these in your **Vercel project dashboard → Settings → Environme
 3. Add each variable above with its value from your `.env.local` file
 4. Use separate Supabase credentials for production and for preview/development. Follow [the product release guide](PRODUCT_WORKFLOW.md) on staging before updating production.
 5. Click **Save** then **Redeploy**
+
+## Customer signup and email confirmation
+
+Public registration uses the normal Supabase email/password flow and respects the project's confirmation setting. Configure `NEXT_PUBLIC_SITE_URL` to the actual HTTPS site, set the same Site URL in Supabase Auth, and allow that origin's `/auth/confirmed` callback with its `returnTo` query. Keep `{{ .ConfirmationURL }}` in the signup email. Confirm with a dedicated test inbox and sign in once in a second browser. A server-only service key is needed for staff provisioning, not for public signup or login.
 
 ## Password recovery rollout
 

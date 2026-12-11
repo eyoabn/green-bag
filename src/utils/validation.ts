@@ -115,19 +115,25 @@ export const safeRelativeOrHttpUrlSchema = z
   });
 
 export const LoginSchema = z.object({
-  email: z.string().email("Invalid email address format."),
-  password: z.string().min(6, "Password must be at least 6 characters."),
+  email: z.string().trim().max(254).email("Enter a valid email address.").toLowerCase(),
+  password: z.string().min(1, "Enter your password."),
 });
 
 export const SignupSchema = z.object({
-  email: z.string().email("Invalid email address format."),
+  email: z.string().trim().max(254).email("Enter a valid email address.").toLowerCase(),
   password: z
     .string()
     .min(8, "Password must be at least 8 characters.")
     .max(128, "Password is too long."),
-  fullName: z.string().min(2, "Full name must be at least 2 characters.").max(100),
-  phone: z.string().min(9, "Phone number must be at least 9 digits.").max(30).optional().or(z.literal("")),
+  fullName: z.string().trim().min(2, "Enter at least two characters for your name.").max(100, "Use at most 100 characters."),
+  phone: z.string().trim().max(30).refine(v => !v || (/^\+?[\d ()-]+$/.test(v) && /^\d{9,15}$/.test(v.replace(/\D/g, ""))), "Enter 9–15 phone digits, including your country code if needed.").optional(),
 });
+
+export function fieldMessages(issues: ReadonlyArray<{path: readonly PropertyKey[]; message: string}>) {
+  const fields: Record<string,string> = {};
+  for (const issue of issues) if (typeof issue.path[0] === 'string' && !fields[issue.path[0]]) fields[issue.path[0]] = issue.message;
+  return fields;
+}
 
 export const OrderItemSchema = z.object({
   productId: z.string().uuid("Invalid product ID."),

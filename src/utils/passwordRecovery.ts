@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { pool } from "@/utils/db";
+import { trustedSiteOrigin } from '@/utils/siteOrigin';
 
 export class RecoveryError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
@@ -10,16 +11,9 @@ const invalidLink = () => new RecoveryError("This reset link is invalid, expired
 const digest = (value: string) => createHash("sha256").update(value).digest("base64url");
 
 function resetUrl(id: string) {
-  const vercelHost = process.env.VERCEL_ENV === "production"
-    ? process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL : process.env.VERCEL_URL;
-  const origin = process.env.NEXT_PUBLIC_SITE_URL?.trim() || (vercelHost && `https://${vercelHost}`) ||
-    (process.env.NODE_ENV === "development" && "http://localhost:3000");
+  const origin=trustedSiteOrigin();
   if (!origin) throw new RecoveryError("Set NEXT_PUBLIC_SITE_URL to the storefront origin before sending reset emails.", 503);
-  const site = new URL(origin);
-  if (site.protocol !== "https:" && !(site.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(site.hostname))) {
-    throw new Error("Configure a trusted HTTPS NEXT_PUBLIC_SITE_URL for recovery.");
-  }
-  const url = new URL("/reset-password", site.origin);
+  const url = new URL("/reset-password", origin);
   url.searchParams.set("flow", id);
   return url.toString();
 }

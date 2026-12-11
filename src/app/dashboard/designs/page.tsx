@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import BagDesignBlueprint from "@/components/BagDesignBlueprint";
 import DesignSettlement, { type Settlement } from "@/components/DesignSettlement";
+import { FieldFeedback, fieldProps, focusField, type FieldErrors } from "@/components/FieldFeedback";
 import { useDesignUpdates } from "@/components/useDesignUpdates";
 import { ProductionTimeline } from "@/components/ProductionTimeline";
 import { PRODUCT_TYPE_LABELS, type ProductType } from "@/utils/productTypes";
@@ -104,6 +105,7 @@ function CustomerDesignsContent() {
   const [paymentFiles, setPaymentFiles] = useState<Record<string, File>>({});
   const [paymentPreviews, setPaymentPreviews] = useState<Record<string, string>>({});
   const [paymentRefs, setPaymentRefs] = useState<Record<string, string>>({});
+  const [depositIssues,setDepositIssues]=useState<Record<string,FieldErrors>>({});
   const [selectedBanks, setSelectedBanks] = useState<Record<string, string>>({});
   const [copiedAccount, setCopiedAccount] = useState<string | null>(null);
   const [uploadingId, setUploadingId] = useState<string | null>(null);
@@ -124,6 +126,7 @@ function CustomerDesignsContent() {
     >
   >({});
   const [deliverySubmittingId, setDeliverySubmittingId] = useState<string | null>(null);
+  const [deliveryIssues,setDeliveryIssues] = useState<Record<string,FieldErrors>>({});
 
   const showToast = (type: "success" | "error", text: string) => {
     setToastMsg({ type, text });
@@ -131,7 +134,7 @@ function CustomerDesignsContent() {
   };
 
   const loadData = async () => {
-    setLoading(true);
+    setLoading(designs.length===0);
     setErrorMsg(null);
     try {
       const [designsRes, banksRes] = await Promise.all([
@@ -158,7 +161,7 @@ function CustomerDesignsContent() {
           initialBlueprints[d.id] = true;
         }
       });
-      setDeliverySelections(initialDelivery);
+      setDeliverySelections(prev=>({...initialDelivery,...prev}));
       setExpandedBlueprints((prev) => ({ ...initialBlueprints, ...prev }));
 
       if (banksRes && banksRes.ok) {
@@ -234,28 +237,17 @@ function CustomerDesignsContent() {
     const file = paymentFiles[designId];
     const refVal = (paymentRefs[designId] || "").trim();
 
-    if (!file || !refVal) {
-      showToast(
-        "error",
-        isAm
-          ? "እባክዎ የክፍያ ደረሰኝ ፎቶ እና የግብይት መለያ ቁጥር (Reference) ሁለቱንም ያስገቡ።"
-          : "Both a payment screenshot and a transaction reference number are required."
-      );
-      return;
-    }
+    const bank=bankAccounts.find(b=>b.id===(selectedBanks[designId] || parseSpecs(design).designated_bank_account_id)) || (bankAccounts.length===1 ? bankAccounts[0] : undefined);
+    const issues:FieldErrors={};if(!bank)issues.bank='Choose the active account you transferred to.';if(!file)issues.file='Attach your transfer screenshot or PDF.';if(!refVal)issues.ref='Enter the bank or Telebirr transaction reference.';
+    setDepositIssues(p=>({...p,[designId]:issues}));
+    if(Object.keys(issues).length){focusField(`deposit-${designId}-${Object.keys(issues)[0]}`);return;}
 
     setUploadingId(designId);
     try {
-      const uploadRes = await uploadFileSafely(file, "payment-proofs");
+      const uploadRes = await uploadFileSafely(file!, "payment-proofs");
       const uploadedFilePath = uploadRes.filePath;
 
-      const specs = parseSpecs(design);
-      const rawBankId =
-        selectedBanks[designId] ||
-        bankAccounts.find(b=>b.id === specs.designated_bank_account_id)?.id ||
-        bankAccounts[0]?.id ||
-        null;
-      const validBankId = rawBankId && isValidUUID(rawBankId) ? rawBankId : null;
+      const validBankId = bank!.id;
 
       // Single-step accept & submit when still in 'quoted' status, or regular submit_payment when 'accepted'
       const action = design.status === "quoted" ? "accept_and_submit_payment" : "submit_payment";
@@ -283,7 +275,7 @@ function CustomerDesignsContent() {
         "Payment screenshot sent! Admin has been notified to approve your payment and start production."
       );
     } catch (err: any) {
-      showToast("error", err.message || "Error submitting payment proof.");
+      setDepositIssues(p=>({...p,[designId]:{action:err.message || "Could not submit the deposit receipt."}}));
     } finally {
       setUploadingId(null);
     }
@@ -291,15 +283,14 @@ function CustomerDesignsContent() {
 
   const handleConfirmDelivery = async (designId: string) => {
     const sel = deliverySelections[designId];
-    if (!sel || !sel.option) {
-      showToast("error", "Please choose a delivery option.");
-      return;
+    const issues:FieldErrors={};
+    if (!sel?.option) issues.option="Choose pickup or direct delivery.";
+    if (sel?.option==='direct_delivery') {
+      if ((sel.address||'').trim().length<5) issues.address="Enter a delivery address of at least five characters.";
+      if ((sel.phone||'').trim().length<6) issues.phone="Enter the phone number of the person receiving the order.";
     }
-
-    if (sel.option === "direct_delivery" && (!sel.address || sel.address.trim().length < 3)) {
-      showToast("error", "Please enter your delivery destination address.");
-      return;
-    }
+    setDeliveryIssues(p=>({...p,[designId]:issues}));
+    if(Object.keys(issues).length){focusField(`delivery-${designId}-${Object.keys(issues)[0]}`);return;}
 
     setDeliverySubmittingId(designId);
     try {
@@ -320,7 +311,7 @@ function CustomerDesignsContent() {
       await loadData();
       showToast("success", "Delivery preference confirmed! Our dispatch team has been notified.");
     } catch (err: any) {
-      showToast("error", err.message || "Error confirming delivery preference.");
+      setDeliveryIssues(p=>({...p,[designId]:{action:err.message || "Could not save the delivery preference. Please retry."}}));
     } finally {
       setDeliverySubmittingId(null);
     }
@@ -368,7 +359,7 @@ function CustomerDesignsContent() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F9F6F0] pt-6 pb-20">
+    <div className="min-h-screen w-full min-w-0 bg-[#F9F6F0] pt-6 pb-20 [overflow-wrap:anywhere]">
       <div className="max-w-6xl mx-auto px-2 sm:px-6 space-y-6">
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -437,7 +428,7 @@ function CustomerDesignsContent() {
               { n: 2, title: '"We Can Do It!"', desc: "Admin confirms feasibility with price & accounts." },
               { n: 3, title: "Pay & Screenshot", desc: "Send payment to listed account & upload screenshot." },
               { n: 4, title: "Production Starts", desc: "Admin approves screenshot & manufactures batch." },
-              { n: 5, title: "Finished & Delivery", desc: "Pick up at factory or receive via van delivery." },
+              { n: 5, title: "Balance & delivery", desc: "Settle any outstanding balance and choose pickup or delivery." },
             ].map((s) => (
               <div key={s.n} className="p-3 bg-[#FAF7F2] rounded-2xl border border-stone-200">
                 <div className="flex items-center gap-1.5 text-[#1E3B2E] font-bold text-[11px] mb-1">
@@ -464,7 +455,7 @@ function CustomerDesignsContent() {
             <Sparkles size={32} className="animate-spin text-[#1E3B2E] mb-3" />
             <p className="text-sm font-semibold text-stone-700">Loading your custom designs...</p>
           </div>
-        ) : orderedDesigns.length === 0 ? (
+        ) : errorMsg ? <button className="btn-secondary" onClick={loadData}>Retry designs</button> : orderedDesigns.length === 0 ? (
           <div className="bg-white p-12 rounded-3xl border border-stone-200 text-center space-y-4 shadow-sm">
             <FileText size={44} className="mx-auto text-stone-400" />
             <h3 className="font-serif text-xl font-bold text-stone-900">No Custom Designs Submitted Yet</h3>
@@ -496,6 +487,10 @@ function CustomerDesignsContent() {
               const currentStage = specsObj.production_stage || (isAccepted ? "quote_accepted" : "new");
               const activeStepIdx = getStageStepIndex(currentStage);
               const deliveryPref = specsObj.delivery_preference;
+              const deliveryField=(field:string)=>fieldProps(`delivery-${design.id}-${field}`,deliveryIssues[design.id]?.[field]);
+              const deliveryHint=(field:string)=><FieldFeedback id={`delivery-${design.id}-${field}`} message={deliveryIssues[design.id]?.[field]}/>;
+              const depositField=(field:string)=>({...fieldProps(`deposit-${design.id}-${field}`,depositIssues[design.id]?.[field]),onInput:()=>setDepositIssues(p=>({...p,[design.id]:{...p[design.id],[field]:undefined,action:undefined}}))});
+              const depositHint=(field:string)=><FieldFeedback id={`deposit-${design.id}-${field}`} message={depositIssues[design.id]?.[field]}/>;
               const blueprintOpen = expandedBlueprints[design.id] ?? false;
 
               // Combine snapshot banks from quote with live company bank accounts
@@ -766,9 +761,8 @@ function CustomerDesignsContent() {
                       {/* Official Company Accounts Grid */}
                       {sortedAccounts.length > 0 && (
                         <div className="space-y-2">
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-stone-600 block">
-                            Official Company Payment Accounts (Tap Account to Select, Click Copy to Copy Number):
-                          </span>
+                          <label htmlFor={`deposit-${design.id}-bank`} className="text-xs font-bold">Payment account used</label>
+                          <select {...depositField('bank')} className="form-input" value={selectedBanks[design.id] || sortedAccounts.find(b=>b.id===specsObj.designated_bank_account_id)?.id || (sortedAccounts.length===1?sortedAccounts[0].id:'')} onChange={e=>setSelectedBanks(p=>({...p,[design.id]:e.target.value}))}><option value="" disabled>Choose the account you paid</option>{sortedAccounts.map(b=><option key={b.id} value={b.id}>{b.bank_name} · {b.account_number}</option>)}</select>{depositHint('bank')}
                           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                             {sortedAccounts.map((b) => {
                               const isHighlighted =
@@ -780,10 +774,7 @@ function CustomerDesignsContent() {
                               return (
                                 <div
                                   key={b.id}
-                                  onClick={() =>
-                                    setSelectedBanks((prev) => ({ ...prev, [design.id]: b.id }))
-                                  }
-                                  className={`p-4 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between space-y-2 ${
+                                  className={`min-w-0 p-4 rounded-2xl border transition-all flex flex-col justify-between space-y-2 ${
                                     isHighlighted
                                       ? "bg-white border-emerald-600 ring-2 ring-emerald-500/20 shadow-xs"
                                       : "bg-white/80 border-stone-200 hover:border-stone-300"
@@ -842,16 +833,17 @@ function CustomerDesignsContent() {
 
                       {/* Payment Screenshot Upload Box */}
                       <div className="p-4 sm:p-5 bg-white rounded-2xl border border-stone-200 space-y-4">
+                        {!bankAccounts.length && <p id={`deposit-${design.id}-bank`} tabIndex={-1} className="text-amber-900">No active company account is available. Contact the factory before transferring money.</p>}
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                           <div>
-                            <label className="block text-xs font-bold text-stone-800 uppercase tracking-wider mb-1.5">
+                            <label htmlFor={`deposit-${design.id}-file`} className="block text-xs font-bold text-stone-800 uppercase tracking-wider mb-1.5">
                               1. Payment Transfer Screenshot (JPG, PNG, WEBP, PDF) *
                             </label>
-                            <label className="border-2 border-dashed border-stone-300 hover:border-[#1E3B2E] bg-[#FAF7F2] rounded-xl p-4 flex flex-col items-center justify-center cursor-pointer transition-colors text-center">
+                            <label className="relative border-2 border-dashed border-stone-300 focus-within:border-[#1e3b2e] hover:border-[#1E3B2E] bg-[#FAF7F2] rounded-xl p-4 flex flex-col items-center justify-center cursor-pointer transition-colors text-center">
                               <input
                                 type="file"
                                 accept="image/jpeg,image/png,image/webp,application/pdf"
-                                className="hidden"
+                                {...depositField('file')} className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
                                 onChange={(e) =>
                                   handlePaymentFileSelect(design.id, e.target.files?.[0] || null)
                                 }
@@ -889,12 +881,12 @@ function CustomerDesignsContent() {
                                   </span>
                                 </div>
                               )}
-                            </label>
+                            </label>{depositHint('file')}
                           </div>
 
                           <div className="flex flex-col justify-between space-y-3">
                             <div>
-                              <label className="block text-xs font-bold text-stone-800 uppercase tracking-wider mb-1.5">
+                              <label htmlFor={`deposit-${design.id}-ref`} className="block text-xs font-bold text-stone-800 uppercase tracking-wider mb-1.5">
                                 {isAm
                                   ? "2. የባንክ / ቴሌብር የግብይት መለያ ቁጥር *"
                                   : "2. Bank / Telebirr Transaction Ref *"}
@@ -903,6 +895,7 @@ function CustomerDesignsContent() {
                                 type="text"
                                 required
                                 placeholder="e.g. FT25123456 or Telebirr Transaction ID"
+                                {...depositField('ref')} maxLength={120}
                                 value={enteredRef}
                                 onChange={(e) =>
                                   setPaymentRefs((prev) => ({
@@ -911,12 +904,12 @@ function CustomerDesignsContent() {
                                   }))
                                 }
                                 className="w-full border border-stone-300 rounded-xl p-3 bg-[#FAF7F2] text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#8C4B31]/30"
-                              />
+                              />{depositHint('ref')}
                             </div>
-
+                            {depositIssues[design.id]?.action && <p role="alert" className="text-sm text-red-800">{depositIssues[design.id].action}</p>}
                             <button
                               type="button"
-                              disabled={uploadingId === design.id || !selectedFile || !enteredRef.trim() || !bankAccounts.length}
+                              disabled={uploadingId === design.id}
                               onClick={() => handlePaymentSubmit(design)}
                               className="w-full px-6 py-3 rounded-xl bg-[#1E3B2E] hover:bg-[#8C4B31] text-white text-xs font-bold transition-all shadow-sm flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
                             >
@@ -969,7 +962,7 @@ function CustomerDesignsContent() {
                   )}
 
                   {/* STEP 4: PAYMENT APPROVED -> LIVE PRODUCTION PROGRESS */}
-                  {design.settlement && <DesignSettlement id={design.id} settlement={design.settlement} receipt={specsObj.balance_receipt} banks={bankAccounts} refresh={loadData}/>}
+                  {design.settlement && <DesignSettlement id={design.id} settlement={design.settlement} receipt={specsObj.balance_receipt} banks={bankAccounts} preferredBank={specsObj.designated_bank_account_id} atDelivery={currentStage==='ready_for_delivery' || currentStage==='delivered'} requestedAt={specsObj.delivery_balance_request?.requested_at} refresh={loadData}/>}
                   {isPaymentVerified && (
                     <div className="space-y-4">
                       <div className="p-5 bg-gradient-to-r from-emerald-900 to-[#1E3B2E] rounded-3xl text-white shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1049,7 +1042,7 @@ function CustomerDesignsContent() {
                         {deliveryPref ? (
                           <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-900 text-xs font-bold flex items-center gap-1 self-start sm:self-auto">
                             <Check size={12} />
-                            <span>Delivery Confirmed</span>
+                            <span>Delivery preference saved</span>
                           </span>
                         ) : (
                           <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-bold self-start sm:self-auto">
@@ -1095,6 +1088,7 @@ function CustomerDesignsContent() {
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <button
                               type="button"
+                              {...deliveryField('option')} aria-pressed={deliverySelections[design.id]?.option==='pickup'}
                               onClick={() =>
                                 setDeliverySelections((prev) => ({
                                   ...prev,
@@ -1143,15 +1137,17 @@ function CustomerDesignsContent() {
                             </button>
                           </div>
 
+                          {deliveryHint('option')}
                           {deliverySelections[design.id]?.option === "direct_delivery" && (
                             <div className="p-4 bg-white rounded-2xl border border-stone-200 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                               <div>
-                                <label className="block text-[10px] font-bold text-stone-700 uppercase mb-1">
+                                <label htmlFor={`delivery-${design.id}-address`} className="block text-[10px] font-bold text-stone-700 uppercase mb-1">
                                   Delivery Address *
                                 </label>
                                 <input
                                   type="text"
                                   placeholder="e.g. Bole Medhanialem, Addis Ababa"
+                                  {...deliveryField('address')} maxLength={500} onInput={()=>setDeliveryIssues(p=>({...p,[design.id]:{...p[design.id],address:undefined}}))}
                                   value={deliverySelections[design.id]?.address || ""}
                                   onChange={(e) =>
                                     setDeliverySelections((prev) => ({
@@ -1160,16 +1156,17 @@ function CustomerDesignsContent() {
                                     }))
                                   }
                                   className="w-full border border-stone-300 rounded-xl p-2.5 bg-[#FAF7F2] text-xs"
-                                />
+                                />{deliveryHint('address')}
                               </div>
 
                               <div>
-                                <label className="block text-[10px] font-bold text-stone-700 uppercase mb-1">
+                                <label htmlFor={`delivery-${design.id}-phone`} className="block text-[10px] font-bold text-stone-700 uppercase mb-1">
                                   Receiving Phone *
                                 </label>
                                 <input
                                   type="tel"
                                   placeholder="e.g. 0911234567"
+                                  {...deliveryField('phone')} maxLength={30} onInput={()=>setDeliveryIssues(p=>({...p,[design.id]:{...p[design.id],phone:undefined}}))}
                                   value={deliverySelections[design.id]?.phone || ""}
                                   onChange={(e) =>
                                     setDeliverySelections((prev) => ({
@@ -1178,7 +1175,7 @@ function CustomerDesignsContent() {
                                     }))
                                   }
                                   className="w-full border border-stone-300 rounded-xl p-2.5 bg-[#FAF7F2] text-xs"
-                                />
+                                />{deliveryHint('phone')}
                               </div>
 
                               <div className="sm:col-span-2">
@@ -1201,6 +1198,7 @@ function CustomerDesignsContent() {
                             </div>
                           )}
 
+                          {deliveryIssues[design.id]?.action && <p role="alert" className="text-xs text-red-800">{deliveryIssues[design.id].action}</p>}
                           <div className="flex justify-end">
                             <button
                               type="button"

@@ -43,6 +43,25 @@ export interface WorkflowValidationError {
   ok: false;
   status: 400 | 403 | 409;
   error: string;
+  fields?: Record<string,string>;
+}
+
+export function quoteFieldErrors(values: Record<string,unknown>, activeAccounts?: readonly string[]) {
+  const issues:Record<string,string> = {};
+  const price=Number(values.quoted_price), deposit=Number(values.deposit_amount);
+  for(const [key,label,amount] of [['quoted_price','total quote',price],['deposit_amount','deposit',deposit]] as const) {
+    const raw=values[key];
+    if ((typeof raw!=='number' && typeof raw!=='string') || !String(raw).trim() || !Number.isFinite(amount) || amount < .01) issues[key]=`Enter a ${label} of at least 0.01 ETB.`;
+    else if (amount>100_000_000) issues[key]='Enter no more than 100,000,000 ETB.';
+    else if (Math.abs(amount*100-Math.round(amount*100))>.00001) issues[key]='Use at most two decimal places.';
+  }
+  if(!issues.quoted_price && !issues.deposit_amount && deposit>price) issues.deposit_amount=`The deposit cannot exceed the total quote of ${price.toLocaleString('en-US')} ETB.`;
+  if(typeof values.expected_production_time!=='string' || !values.expected_production_time.trim()) issues.expected_production_time='Enter a lead time, for example 7 working days.';
+  if(typeof values.bank_account_id!=='string' || !values.bank_account_id || (activeAccounts && !activeAccounts.includes(values.bank_account_id))) issues.bank_account_id='Choose an active company payment account.';
+  if(typeof values.location!=='string' || !values.location.trim()) issues.location='Enter the starting factory or station.';
+  const date=values.expected_date;
+  if(typeof date!=='string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0,10)!==date) issues.expected_date='Choose a valid target completion date.';
+  return issues;
 }
 
 export interface WorkflowValidationSuccess<T = Record<string, unknown>> {
@@ -364,7 +383,7 @@ export function validateDesignTransition(params: {
   const mapped = mapLegacyDesignState(params.design, params.linkedOrderStatus);
   const quotedPrice = Number(params.design.quoted_price);
 
-  if (payload.expected_date && (typeof payload.expected_date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(payload.expected_date) || !Number.isFinite(Date.parse(payload.expected_date)) || new Date(payload.expected_date).toISOString().slice(0,10) !== payload.expected_date)) return {ok:false,status:400,error:"Enter a valid expected date (YYYY-MM-DD)."};
+  if (action !== 'accept_and_quote' && payload.expected_date && (typeof payload.expected_date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(payload.expected_date) || !Number.isFinite(Date.parse(payload.expected_date)) || new Date(payload.expected_date).toISOString().slice(0,10) !== payload.expected_date)) return {ok:false,status:400,error:"Enter a valid expected date (YYYY-MM-DD).",fields:{expected_date:'Choose a valid date.'}};
 
   if (role === "admin") {
     if (action === "update_tracking") {
@@ -386,28 +405,8 @@ export function validateDesignTransition(params: {
           error: `Cannot quote design when status is '${mapped.status}'.`,
         };
       }
-      const p = Number(payload.quoted_price);
-      if (!Number.isFinite(p) || p <= 0 || p > 100000000) {
-        return { ok: false, status: 400, error: "Quoted price must be a positive number in ETB." };
-      }
-      const deposit = Number(payload.deposit_amount);
-      if ([p,deposit].some(n=> Number.isFinite(n) && Math.abs(n*100-Math.round(n*100)) > .00001)) return {ok:false,status:400,error:"ETB amounts can have at most two decimal places."};
-      if (!Number.isFinite(deposit) || deposit <= 0 || deposit > p) {
-        return {
-          ok: false,
-          status: 400,
-          error: "Deposit amount must be a positive number not exceeding the quoted price.",
-        };
-      }
-      const prodTime = String(payload.expected_production_time ?? "").trim();
-      if (!prodTime) {
-        return {
-          ok: false,
-          status: 400,
-          error: "Expected production time is required when accepting a design.",
-        };
-      }
-      if (!String(payload.location || "").trim() || !payload.expected_date) return {ok:false,status:400,error:"Enter the starting factory station and target completion date for the customer."};
+      const fields=quoteFieldErrors(payload);
+      if (Object.keys(fields).length) return {ok:false,status:400,error:Object.values(fields)[0],fields};
       return { ok: true, data: { mapped } };
     }
 

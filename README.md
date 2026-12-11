@@ -4,7 +4,7 @@
 
 **Account recovery:** see [mail setup and the required recovery migration](VERCEL_DEPLOY.md#password-recovery-rollout). Run `npm run test:recovery` for the isolated regression suite.
 
-**Project review:** [78/100 scorecard, storefront previews and release priorities](reviews/2026-12-11/PROJECT_REVIEW.md).
+**Current requirements and verification:** [Word document](Greenwork-Requirements.docx) · [Readable requirements matrix and 92/100 scorecard](REQUIREMENTS_AND_VERIFICATION.md). The [earlier 78/100 review](reviews/2026-12-11/PROJECT_REVIEW.md) is retained as a baseline.
 
 **Admin operations:** [database repair, deployment status and verification](reviews/2026-12-11/OPERATIONS.md). `npm run operations:check` checks Overview and Payments against the configured database without changing records.
 

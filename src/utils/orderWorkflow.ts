@@ -1,6 +1,7 @@
 import { pool } from "@/utils/db";
 import { designIntake } from "@/utils/designIntake";
 import { persistMessages } from "@/utils/workflowMessages";
+import { settlementSummary, etb } from "@/utils/settlement";
 import type { PoolClient } from "pg";
 import { isValidUUID, isValidStoragePathForUser } from "@/utils/validation";
 import {
@@ -17,9 +18,11 @@ export * from "@/utils/orderWorkflowRules";
 
 export class WorkflowError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  fields?: Record<string,string>;
+  constructor(status: number, message: string, fields?:Record<string,string>) {
     super(message);
     this.status = status;
+    this.fields = fields;
   }
 }
 
@@ -69,6 +72,11 @@ async function generateOrderNumber(client: any): Promise<string> {
 async function requireReceipt(client: PoolClient, path: string) {
   const r = await client.query("SELECT 1 FROM storage.objects WHERE bucket_id='payment-proofs' AND name=$1",[path]);
   if (!r.rowCount) throw new WorkflowError(400,"Attach an uploaded receipt before verifying this payment.");
+}
+
+async function orderSettlement(client: PoolClient, order: {id:string;total_price:string|number}, status?:string) {
+  const {rows}=await client.query<{kind:string;amount:string}>("SELECT kind,amount FROM public.product_payments WHERE order_id=$1",[order.id]);
+  return settlementSummary({total_price:order.total_price,product_payments:rows},status);
 }
 
 async function recordPayment(client: PoolClient, orderId: string, kind: string, amount: number, bankId: string, ref: string | null, path: string, actor: string) {
@@ -401,7 +409,7 @@ export async function executeDesignTransition(params: {
       payload,
     });
     if (!validation.ok) {
-      throw new WorkflowError(validation.status, validation.error);
+      throw new WorkflowError(validation.status, validation.error, validation.fields);
     }
 
     const { mapped, cleanReason, targetStage } = validation.data;
@@ -453,10 +461,10 @@ export async function executeDesignTransition(params: {
       const { rows: activeBanks } = await client.query(
         "SELECT id, bank_name, account_name, account_number, instructions FROM public.bank_accounts WHERE is_active = true ORDER BY bank_name ASC"
       );
-      if (!activeBanks.length) throw new WorkflowError(409,"Add an active company payment account before accepting a design.");
-      if (!isValidUUID(payload.bank_account_id)) throw new WorkflowError(400,"Choose an active company bank account for the quote.");
+      if (!activeBanks.length) throw new WorkflowError(409,"No active company account.",{bank_account_id:"Add an active company payment account, then refresh the quote."});
+      if (!isValidUUID(payload.bank_account_id)) throw new WorkflowError(400,"Invalid company account.",{bank_account_id:"Select an active company account."});
       const designatedBank = activeBanks.find(b=>b.id === payload.bank_account_id);
-      if(!designatedBank) throw new WorkflowError(409,"The selected account is no longer active.");
+      if(!designatedBank) throw new WorkflowError(409,"The selected account is no longer active.",{bank_account_id:"This account is no longer active. Refresh the list and choose another."});
 
       nextSpecs = {
         ...nextSpecs,
@@ -825,9 +833,8 @@ export async function executeDesignTransition(params: {
       });
     } else if (["submit_balance","verify_balance","reject_balance"].includes(action)) {
       if(!linkedOrder) throw new WorkflowError(409,"No linked order.");
-      const {rows:[cash]}=await client.query("SELECT COALESCE(SUM(amount),0) AS received FROM public.product_payments WHERE order_id=$1",[linkedOrder.id]);
-      const remaining=Math.round((Number(linkedOrder.total_price)-Number(cash.received))*100)/100;
-      if(remaining<=0 || Number(cash.received)<=0) throw new WorkflowError(409,"No recorded deposit with an outstanding balance. Contact the factory for reconciliation.");
+      const {due:remaining}=await orderSettlement(client,linkedOrder);
+      if(remaining === null || remaining <= 0) throw new WorkflowError(409,"No recorded deposit with an outstanding balance. Contact the factory for reconciliation.");
       if(action === "submit_balance") {
         const check=validateDesignPaymentPayload(payload);
         if(!check.ok) throw new WorkflowError(check.status,check.error);
@@ -841,7 +848,10 @@ export async function executeDesignTransition(params: {
         nextSpecs.balance_receipt={status:"pending",amount:remaining,bank_id:payload.bank_account_id,ref:paymentRef,path:proofPath,submitted_at:nowIso};
       } else {
         const receipt=nextSpecs.balance_receipt;
-        if(action === "verify_balance") await recordPayment(client,linkedOrder.id,"balance",remaining,receipt.bank_id,receipt.ref,receipt.path,actorId);
+        if(action === "verify_balance") {
+          if (Number(receipt.amount) !== remaining) throw new WorkflowError(409,"The recorded balance changed. Return this receipt for review before crediting it.");
+          await recordPayment(client,linkedOrder.id,"balance",remaining,receipt.bank_id,receipt.ref,receipt.path,actorId);
+        }
         nextSpecs.balance_receipt={...receipt,status:action === "verify_balance" ? "verified" : "rejected",reason:cleanReason || null,reviewed_at:nowIso};
       }
       const title = action === "submit_balance" ? "Balance receipt awaiting review" : action === "verify_balance" ? "Balance payment verified" : "Balance receipt rejected";
@@ -889,7 +899,18 @@ export async function executeDesignTransition(params: {
         ...(expectedDateStr ? { expected_date: expectedDateStr } : {}),
         ...(stage === "ready_for_delivery" ? { finished_at: nowIso, pickup_location: locationStr } : {}),
       };
-      pushHistory(stage, mapped.productionStage, stage, noteText, {
+      let balanceNote = "", requestBalance = false;
+      if (stage === "ready_for_delivery" && linkedOrder) {
+        const ledger = await orderSettlement(client,linkedOrder,currentSpecs.balance_receipt?.status);
+        if (ledger.state === "due" && ledger.due !== null && !currentSpecs.delivery_balance_request) {
+          requestBalance = true;
+          nextSpecs.delivery_balance_request = {amount:ledger.due,requested_at:nowIso,order_id:linkedOrder.id};
+          balanceNote = `Remaining balance: ${etb(ledger.due)} for order ${linkedOrder.order_number}. Please submit your final transfer receipt. If already transferred, use that receipt.`;
+        } else if (ledger.state === "review") balanceNote = "Your balance receipt is under review. No further transfer is requested.";
+        else if (ledger.state === "paid") balanceNote = "Paid in full. No further payment is due.";
+      }
+      const stageNote = [noteText,balanceNote].filter(Boolean).join(" ");
+      pushHistory(stage, mapped.productionStage, stage, stageNote, {
         location: locationStr,
         expectedDate: expectedDateStr,
         isCorrection,
@@ -907,18 +928,18 @@ export async function executeDesignTransition(params: {
         await client.query(
           `INSERT INTO public.order_status_history (order_id, from_status, to_status, changed_by, note)
            VALUES ($1, $2, $3, $4, $5)`,
-          [linkedOrder.id, fromStatus, orderTargetStatus, actorId, noteText]
+          [linkedOrder.id, fromStatus, orderTargetStatus, actorId, stageNote]
         );
       }
 
-      const detailParts = [noteText];
+      const detailParts = [stageNote];
       if (locationStr) detailParts.push(`Location: ${locationStr}`);
       if (expectedDateStr) detailParts.push(`Expected Date: ${expectedDateStr}`);
 
       notifications.push({
         target: "user",
         userId: existing.submitted_by,
-        title: isCorrection
+        title: requestBalance ? "Ready for delivery — final balance requested" : isCorrection
           ? `Stage Corrected: ${existing.title || "Custom Run"}`
           : stage === "ready_for_delivery"
           ? "Production Finished! Choose Delivery Option"
@@ -926,7 +947,7 @@ export async function executeDesignTransition(params: {
           ? "Custom Packaging Delivered!"
           : `Production Update: ${stage.replace(/_/g, " ")}`,
         body: detailParts.join(" • "),
-        link: `/dashboard/designs?id=${designId}`,
+        link: `/dashboard/designs?id=${designId}${requestBalance ? `#settlement-${designId}` : ""}`,
       });
     } else if (action === "confirm_delivery") {
       const { delivery_option, delivery_address, delivery_phone, delivery_notes } = payload;

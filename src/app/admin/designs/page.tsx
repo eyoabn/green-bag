@@ -9,7 +9,9 @@ import BagDesignBlueprint from "@/components/BagDesignBlueprint";
 import DesignSettlement, { type Settlement } from "@/components/DesignSettlement";
 import { useDesignUpdates } from "@/components/useDesignUpdates";
 import { ProductionTimeline, PRODUCTION_PIPELINE } from "@/components/ProductionTimeline";
-import { getNextProductionStage } from "@/utils/orderWorkflowRules";
+import { getNextProductionStage, quoteFieldErrors } from "@/utils/orderWorkflowRules";
+import { FieldFeedback, fieldProps, focusField, type FieldErrors } from "@/components/FieldFeedback";
+import { etb, settlementSummary } from "@/utils/settlement";
 import { PRODUCT_TYPE_LABELS, type ProductType } from "@/utils/productTypes";
 import {
   PenTool,
@@ -151,6 +153,11 @@ function AdminDesignsContent() {
   const [correctTargets, setCorrectTargets] = useState<Record<string, string>>({});
   const [correctReasons, setCorrectReasons] = useState<Record<string, string>>({});
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
+  const [quoteAttempt,setQuoteAttempt]=useState<Record<string,boolean>>({});
+  const [localIssues,setLocalIssues]=useState<Record<string,FieldErrors>>({});
+  const controlId=(id:string,field:string)=>`job-${id}-${field}`;
+  const report=(id:string,issues:FieldErrors,focus=true)=>{setLocalIssues(p=>({...p,[id]:issues}));if(focus && Object.keys(issues).length)focusField(controlId(id,Object.keys(issues)[0]));};
+  const quoteDraft=(id:string)=>({quoted_price:quotePrices[id],deposit_amount:depositAmounts[id],expected_production_time:expectedProdTimes[id],bank_account_id:selectedBankAccounts[id],location:stageLocations[id],expected_date:stageExpectedDates[id]});
 
   // Expanded design blueprint sections
   const [expandedBlueprints, setExpandedBlueprints] = useState<Record<string, boolean>>({});
@@ -176,7 +183,7 @@ function AdminDesignsContent() {
   };
 
   const loadDesigns = async () => {
-    setLoading(true);
+    setLoading(designs.length===0);
     setErrorMsg(null);
     try {
       const [res, banksRes] = await Promise.all([
@@ -224,11 +231,14 @@ function AdminDesignsContent() {
         }
       });
 
-      setQuotePrices(quotes);
-      setDepositAmounts(deposits);
-      setExpectedProdTimes(prodTimes);
-      setAdminReplies(replies);
-      setSelectedBankAccounts(designatedBanks);
+      setQuotePrices(p=>({...quotes,...p}));
+      setDepositAmounts(p=>({...deposits,...p}));
+      setExpectedProdTimes(p=>({...prodTimes,...p}));
+      setAdminReplies(p=>({...replies,...p}));
+      setSelectedBankAccounts(p=>({...designatedBanks,...p}));
+      const quoted=loadedDesigns.filter(d=>d.status==='quoted');
+      setStageLocations(p=>({...Object.fromEntries(quoted.map(d=>[d.id,parseDesignSpecs(d).initial_station || ''])),...p}));
+      setStageExpectedDates(p=>({...Object.fromEntries(quoted.map(d=>[d.id,parseDesignSpecs(d).expected_date || ''])),...p}));
       setExpandedBlueprints((prev) => ({ ...defaultBlueprints, ...prev }));
     } catch (err: any) {
       console.error("Load designs error:", err);
@@ -293,43 +303,13 @@ function AdminDesignsContent() {
   }, [designs, selectedFilter, searchQuery, focusedDesignId]);
 
   const handleAcceptAndQuote = async (id: string) => {
-    const rawPrice = quotePrices[id];
-    const priceNum = Number(rawPrice);
-    if (!rawPrice || !Number.isFinite(priceNum) || priceNum <= 0) {
-      showToast(
-        "error",
-        isAm
-          ? "እባክዎ ትክክለኛ የዋጋ ግምት (ETB) ያስገቡ።"
-          : "Please enter a valid binding quoted price in ETB before approving."
-      );
-      return;
-    }
-
-    const rawDeposit = depositAmounts[id];
-    const depositNum = Number(rawDeposit);
-    if (!rawDeposit || !Number.isFinite(depositNum) || depositNum <= 0 || depositNum > priceNum) {
-      showToast(
-        "error",
-        isAm
-          ? "እባክዎ ከጠቅላላ ዋጋ ያልበለጠ ትክክለኛ የቅድመ ክፍያ መጠን (ETB) ያስገቡ።"
-          : "Please enter a valid deposit amount (ETB) greater than 0 and not exceeding total price."
-      );
-      return;
-    }
-
+    setQuoteAttempt(p=>({...p,[id]:true}));report(id,{});
+    const issues=quoteFieldErrors(quoteDraft(id),bankAccounts.map(b=>b.id));
+    if(Object.keys(issues).length) {focusField(controlId(id,Object.keys(issues)[0]));return;}
+    const priceNum=Number(quotePrices[id]),depositNum=Number(depositAmounts[id]);
     const prodTime = (expectedProdTimes[id] || "").trim();
-    if (!prodTime) {
-      showToast(
-        "error",
-        isAm
-          ? "እባክዎ የሚጠበቀውን የማምረቻ ጊዜ ያስገቡ (ለምሳሌ 7-10 የስራ ቀናት)።"
-          : "Please enter the expected production time (e.g. 7-10 business days)."
-      );
-      return;
-    }
 
     const targetBankId = selectedBankAccounts[id];
-    if (!bankAccounts.some(b=>b.id===targetBankId)) { showToast("error","Choose the company account for this quote."); return; }
     const defaultNote = `Design accepted. Total: ${priceNum.toLocaleString()} ETB; deposit due: ${depositNum.toLocaleString()} ETB. Expected production time: ${prodTime}. Use the current bank details on this design and attach your receipt.`;
 
     setActionLoadingId(id);
@@ -339,6 +319,7 @@ function AdminDesignsContent() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "accept_and_quote",
+          expectedUpdatedAt:designs.find(d=>d.id===id)?.updated_at,
           quoted_price: priceNum,
           deposit_amount: depositNum,
            expected_production_time: prodTime,
@@ -349,7 +330,8 @@ function AdminDesignsContent() {
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to send quotation.");
+      if (!res.ok) {if(data.fields) {report(id,data.fields);return;}throw new Error(data.error || "Failed to send quotation.");}
+      setQuoteAttempt(p=>({...p,[id]:false}));
 
       await loadDesigns();
       showToast(
@@ -359,7 +341,7 @@ function AdminDesignsContent() {
           : `Sent quote (${priceNum.toLocaleString()} ETB, deposit ${depositNum.toLocaleString()} ETB, ${prodTime}) & payment accounts to customer.`
       );
     } catch (err: any) {
-      showToast("error", err.message || "Failed to accept and quote design.");
+      report(id,{quoteAction:err.message || "Could not send this quote. Please retry."},false);
     } finally {
       setActionLoadingId(null);
     }
@@ -368,12 +350,7 @@ function AdminDesignsContent() {
   const handleDeclineDesign = async (id: string) => {
     const reason = (adminReplies[id] || "").trim();
     if (!reason) {
-      showToast(
-        "error",
-        isAm
-          ? "ዲዛይኑን ውድቅ ለማድረግ እባክዎ መጀመሪያ ምክንያቱን በመልእክት ሳጥኑ ውስጥ ይጻፉ።"
-          : "Please enter a denial reason in the reply message box before declining."
-      );
+      setQuoteAttempt(p=>({...p,[id]:false}));report(id,{admin_reply:"Explain why the factory cannot manufacture this design."});
       return;
     }
     if (!confirm(`Decline this design and notify customer?\nReason: "${reason}"`)) return;
@@ -394,7 +371,7 @@ function AdminDesignsContent() {
         isAm ? "ዲዛይኑ ውድቅ ተደርጓል እና ለደንበኛው ማሳወቂያ ተልኳል።" : "Design marked as declined and customer notified."
       );
     } catch (err: any) {
-      showToast("error", err.message || "Could not decline design.");
+      report(id,{quoteAction:err.message || "Could not decline this design."},false);
     } finally {
       setActionLoadingId(null);
     }
@@ -445,7 +422,7 @@ function AdminDesignsContent() {
       await loadDesigns();
       showToast("success", "Payment approved and production started! Customer notified.");
     } catch (err: any) {
-      showToast("error", err.message || "Failed to approve payment.");
+      report(id,{receiptAction:err.message || "Failed to approve payment."},false);
     } finally {
       setActionLoadingId(null);
     }
@@ -454,12 +431,7 @@ function AdminDesignsContent() {
   const handleRejectPayment = async (id: string) => {
     const reason = (rejectReasons[id] || "").trim();
     if (!reason) {
-      showToast(
-        "error",
-        isAm
-          ? "ክፍያውን ውድቅ ለማድረግ እባክዎ ምክንያት ያስገቡ።"
-          : "Please enter a rejection reason before rejecting the payment screenshot."
-      );
+      report(id,{rejectReason:"Tell the customer what needs correcting on the receipt."});
       return;
     }
     setActionLoadingId(id);
@@ -481,13 +453,15 @@ function AdminDesignsContent() {
           : "Payment screenshot rejected; customer notified to re-upload."
       );
     } catch (err: any) {
-      showToast("error", err.message || "Failed to reject payment.");
+      report(id,{receiptAction:err.message || "Failed to return the receipt."},false);
     } finally {
       setActionLoadingId(null);
     }
   };
 
   const handleAdvanceStage = async (id: string, stage: string, trackingOnly=false) => {
+    if(!trackingOnly && stage==='ready_for_delivery' && !stageLocations[id]?.trim()) {report(id,{dispatchLocation:"Enter the pickup or dispatch location to mark this job ready."});return;}
+    report(id,{});
     setActionLoadingId(id);
     try {
       const res = await fetch(`/api/designs/${id}`, {
@@ -516,7 +490,7 @@ function AdminDesignsContent() {
           : trackingOnly ? "Factory tracking updated. Customer notified." : `Stage updated to "${stage.replace(/_/g, " ")}". Customer notified.`
       );
     } catch (err: any) {
-      showToast("error", err.message || "Failed to update production stage.");
+      report(id,{stageAction:err.message || "Could not update this stage. Please retry."},false);
     } finally {
       setActionLoadingId(null);
     }
@@ -526,12 +500,7 @@ function AdminDesignsContent() {
     const targetStage = correctTargets[id] || fallbackStage;
     const reason = (correctReasons[id] || "").trim();
     if (!reason) {
-      showToast(
-        "error",
-        isAm
-          ? "የተሳሳተውን ደረጃ ለማረም እባክዎ ምክንያት ያስገቡ።"
-          : "A reason is required to correct a mistaken stage."
-      );
+      report(id,{correction:"Explain why the recorded stage needs correcting."});
       return;
     }
 
@@ -561,7 +530,7 @@ function AdminDesignsContent() {
           : "Stage corrected and recorded in history. Customer notified."
       );
     } catch (err: any) {
-      showToast("error", err.message || "Failed to correct stage.");
+      report(id,{correction:err.message || "Could not correct this stage."});
     } finally {
       setActionLoadingId(null);
     }
@@ -598,7 +567,7 @@ function AdminDesignsContent() {
   ];
 
   return (
-    <div className="flex flex-col max-w-7xl mx-auto space-y-6 pb-16">
+    <div className="flex w-full min-w-0 max-w-7xl flex-col mx-auto space-y-6 pb-16 [overflow-wrap:anywhere]">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -803,7 +772,7 @@ function AdminDesignsContent() {
           <div className="w-8 h-8 border-2 border-[#1E3B2E] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
           Loading custom design requests...
         </div>
-      ) : filteredDesigns.length === 0 ? (
+      ) : errorMsg ? <button className="btn-secondary" onClick={loadDesigns}>Retry design desk</button> : filteredDesigns.length === 0 ? (
         <div className="bg-white rounded-3xl border border-stone-200 p-16 text-center text-stone-500 space-y-2">
           <Inbox size={36} className="mx-auto text-stone-300 mb-1" />
           <h3 className="font-serif text-lg font-bold text-stone-800">No Matching Designs</h3>
@@ -823,6 +792,10 @@ function AdminDesignsContent() {
             const currentStage =
               specsObj.production_stage || (isPaymentVerified ? "printing_and_cutting" : "quote_accepted");
             const blueprintOpen = expandedBlueprints[design.id] ?? true;
+            const issues:FieldErrors={...(quoteAttempt[design.id]?quoteFieldErrors(quoteDraft(design.id),bankAccounts.map(b=>b.id)):{}),...localIssues[design.id]};
+            const inputProps=(key:string)=>({...fieldProps(controlId(design.id,key),issues[key]),name:key});
+            const feedback=(key:string)=><FieldFeedback id={controlId(design.id,key)} message={issues[key]}/>;
+            const ledger=design.settlement ? settlementSummary(design.settlement,specsObj.balance_receipt?.status) : null;
 
             const bucketBadgeMap: Record<WorkflowBucket, { label: string; cls: string }> = {
               all: { label: "Submitted", cls: "bg-stone-100 text-stone-800 border-stone-200" },
@@ -869,6 +842,7 @@ function AdminDesignsContent() {
               <div
                 key={design.id}
                 id={`design-${design.id}`}
+                onChangeCapture={e=>{const field=(e.target as HTMLInputElement).name;if(field && localIssues[design.id]?.[field])setLocalIssues(p=>{const updated={...p[design.id]};delete updated[field];return {...p,[design.id]:updated};});}}
                 className={`bg-white rounded-3xl border shadow-xs transition-all overflow-hidden ${
                   focusedDesignId === design.id
                     ? "border-[#8C4B31] ring-2 ring-[#8C4B31]/25"
@@ -915,7 +889,7 @@ function AdminDesignsContent() {
                   </div>
                 )}
 
-                <div className="p-6 sm:p-7 space-y-6">
+                <div className="min-w-0 space-y-6 p-3 min-[400px]:p-5 sm:p-7">
                   {/* Card Header: Title, Customer Contact, Volume & Price */}
                   <div className="flex flex-col md:flex-row md:items-start justify-between gap-4 border-b border-stone-100 pb-5">
                     <div className="space-y-2">
@@ -1085,13 +1059,14 @@ function AdminDesignsContent() {
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
-                          <label className="text-[11px] font-bold uppercase tracking-wider text-stone-700 block mb-1">
+                          <label htmlFor={controlId(design.id,'quoted_price')} className="text-[11px] font-bold uppercase tracking-wider text-stone-700 block mb-1">
                             {isAm ? "ጠቅላላ የዋጋ ግምት (ETB) *" : "Confirmed Price to Pay (ETB) *"}
                           </label>
                           <div className="relative">
                             <input
                               type="number"
                               placeholder="e.g. 45000"
+                              {...inputProps('quoted_price')} min="0.01" step="0.01" inputMode="decimal" required
                               value={quotePrices[design.id] ?? ""}
                               onChange={(e) =>
                                 setQuotePrices({ ...quotePrices, [design.id]: e.target.value })
@@ -1101,17 +1076,18 @@ function AdminDesignsContent() {
                             <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-bold text-stone-400">
                               ETB
                             </span>
-                          </div>
+                          </div>{feedback('quoted_price')}
                         </div>
 
                         <div>
-                          <label className="text-[11px] font-bold uppercase tracking-wider text-stone-700 block mb-1">
+                          <label htmlFor={controlId(design.id,'deposit_amount')} className="text-[11px] font-bold uppercase tracking-wider text-stone-700 block mb-1">
                             {isAm ? "የቅድመ ክፍያ መጠን (ETB) *" : "Required Deposit Amount (ETB) *"}
                           </label>
                           <div className="relative">
                             <input
                               type="number"
                               placeholder="e.g. 22500"
+                              {...inputProps('deposit_amount')} min="0.01" step="0.01" inputMode="decimal" required
                               value={depositAmounts[design.id] ?? ""}
                               onChange={(e) =>
                                 setDepositAmounts({ ...depositAmounts, [design.id]: e.target.value })
@@ -1121,30 +1097,32 @@ function AdminDesignsContent() {
                             <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-bold text-stone-400">
                               ETB
                             </span>
-                          </div>
+                          </div>{feedback('deposit_amount')}
                         </div>
 
                         <div>
-                          <label className="text-[11px] font-bold uppercase tracking-wider text-stone-700 block mb-1">
+                          <label htmlFor={controlId(design.id,'expected_production_time')} className="text-[11px] font-bold uppercase tracking-wider text-stone-700 block mb-1">
                             {isAm ? "የሚጠበቀው የማምረቻ ጊዜ *" : "Expected Production Time *"}
                           </label>
                           <input
                             type="text"
                             placeholder={isAm ? "ለምሳሌ 7-10 የስራ ቀናት" : "e.g. 7-10 business days"}
                             value={expectedProdTimes[design.id] ?? ""}
+                            {...inputProps('expected_production_time')} required maxLength={120}
                             onChange={(e) =>
                               setExpectedProdTimes({ ...expectedProdTimes, [design.id]: e.target.value })
                             }
                             className="w-full p-2.5 text-xs bg-white border border-stone-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#8C4B31]/30 font-medium text-stone-900"
-                          />
+                          />{feedback('expected_production_time')}
                         </div>
 
                         <div>
-                          <label className="text-[11px] font-bold uppercase tracking-wider text-stone-700 block mb-1">
+                          <label htmlFor={controlId(design.id,'bank_account_id')} className="text-[11px] font-bold uppercase tracking-wider text-stone-700 block mb-1">
                             {isAm ? "ዋና የባንክ አካውንት:" : `Primary Payment Account (${bankAccounts.length} Active):`}
                           </label>
                           <select
                             value={selectedBankAccounts[design.id] || ""}
+                            {...inputProps('bank_account_id')} required
                             onChange={(e) =>
                               setSelectedBankAccounts({
                                 ...selectedBankAccounts,
@@ -1159,22 +1137,23 @@ function AdminDesignsContent() {
                                 {b.bank_name} — {b.account_number}
                               </option>
                             ))}
-                            </select>
+                            </select>{feedback('bank_account_id')}
                             {!bankAccounts.length && <Link className="text-xs underline" href="/admin/bank-accounts">Configure an active company bank account to send a quote.</Link>}
                         </div>
                       </div>
 
-                      <div className="grid gap-2 sm:grid-cols-2"><label className="text-xs font-bold">Starting factory / station<input className="form-input" placeholder="Which facility will handle this job?" value={stageLocations[design.id] || ""} onChange={e=>setStageLocations(p=>({...p,[design.id]:e.target.value}))}/></label><label className="text-xs font-bold">Target completion date<input className="form-input" type="date" value={stageExpectedDates[design.id] || ""} onChange={e=>setStageExpectedDates(p=>({...p,[design.id]:e.target.value}))}/></label></div>
+                      <div className="grid min-w-0 gap-3 sm:grid-cols-2"><div><label htmlFor={controlId(design.id,'location')} className="text-xs font-bold">Starting factory / station *</label><input {...inputProps('location')} required maxLength={200} className="form-input" placeholder="Which facility will handle this job?" value={stageLocations[design.id] || ""} onChange={e=>setStageLocations(p=>({...p,[design.id]:e.target.value}))}/>{feedback('location')}</div><div><label htmlFor={controlId(design.id,'expected_date')} className="text-xs font-bold">Target completion date *</label><input {...inputProps('expected_date')} required className="form-input" type="date" value={stageExpectedDates[design.id] || ""} onChange={e=>setStageExpectedDates(p=>({...p,[design.id]:e.target.value}))}/>{feedback('expected_date')}</div></div>
                       <div>
                         <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                          <label className="text-[11px] font-bold uppercase tracking-wider text-stone-700">
+                          <label htmlFor={controlId(design.id,'admin_reply')} className="text-[11px] font-bold uppercase tracking-wider text-stone-700">
                             Reply Message to Customer (Included in Notification):
                           </label>
                           <button
                             type="button"
                             onClick={() => {
                               const priceVal = quotePrices[design.id];
-                              if (!priceVal || !depositAmounts[design.id]) { showToast("error","Enter the quote and deposit first."); return; }
+                              const amountIssues=quoteFieldErrors(quoteDraft(design.id));
+                              if(amountIssues.quoted_price || amountIssues.deposit_amount) {report(design.id,Object.fromEntries(Object.entries(amountIssues).filter(([k])=>k==='quoted_price'||k==='deposit_amount')));return;}
                               const autoText = `We can do it! We checked every part of your design (${
                                 design.dimensions || "custom size"
                               }). Total: ${Number(priceVal).toLocaleString()} ETB. Deposit due: ${Number(depositAmounts[design.id]).toLocaleString()} ETB. Use the active company accounts shown on your design and upload your receipt for verification.`;
@@ -1188,25 +1167,21 @@ function AdminDesignsContent() {
                         </div>
                         <textarea
                           rows={2}
-                          placeholder="We can do it! Please transfer the total to the listed company bank accounts and upload your payment screenshot."
+                          {...inputProps('admin_reply')} maxLength={2000}
+                          placeholder="Add a note about the quote and deposit, or explain why a revision is needed."
                           value={adminReplies[design.id] ?? ""}
                           onChange={(e) =>
                             setAdminReplies({ ...adminReplies, [design.id]: e.target.value })
                           }
                           className="w-full p-3 text-xs bg-white border border-stone-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#8C4B31]/30 font-medium"
-                        />
+                        />{feedback('admin_reply')}
                       </div>
-
+                      {issues.quoteAction && <p role="alert" className="text-sm text-red-800">{issues.quoteAction}</p>}
                       <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#d9d2c7]">
                         <button
                           type="button"
                           onClick={() => handleAcceptAndQuote(design.id)}
-                          disabled={
-                            actionLoadingId === design.id ||
-                            !quotePrices[design.id] ||
-                            !depositAmounts[design.id] ||
-                             !(expectedProdTimes[design.id] || "").trim() || !stageLocations[design.id]?.trim() || !stageExpectedDates[design.id] || !selectedBankAccounts[design.id]
-                          }
+                          disabled={actionLoadingId === design.id}
                           className="px-5 py-2.5 rounded-xl bg-[#8C4B31] hover:bg-[#1E3B2E] disabled:opacity-40 text-white text-xs font-bold transition-all shadow-sm flex items-center gap-2 cursor-pointer"
                         >
                           <CheckCircle2 size={15} />
@@ -1320,17 +1295,18 @@ function AdminDesignsContent() {
                         )}
                       </div>
 
+                      {issues.receiptAction && <p role="alert" className="text-sm text-red-800">{issues.receiptAction}</p>}
                       {showRejectBox[design.id] && (
                         <div className="p-3 bg-white rounded-xl border border-red-200 flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
-                          <input
-                            type="text"
-                            placeholder="Reason for rejecting screenshot (e.g. amount mismatch or blurry receipt)..."
+                          <div className="min-w-0 flex-1"><label htmlFor={controlId(design.id,'rejectReason')} className="block text-xs font-semibold">Rejection reason</label><input
+                            {...inputProps('rejectReason')} type="text"
+                            placeholder="e.g. Amount mismatch or unreadable receipt"
                             value={rejectReasons[design.id] ?? ""}
                             onChange={(e) =>
                               setRejectReasons((prev) => ({ ...prev, [design.id]: e.target.value }))
                             }
-                            className="flex-1 text-xs border border-stone-300 rounded-lg px-3 py-2"
-                          />
+                            className="form-input text-xs"
+                          />{feedback('rejectReason')}</div>
                           <button
                             type="button"
                             onClick={() => handleRejectPayment(design.id)}
@@ -1379,7 +1355,7 @@ function AdminDesignsContent() {
                   )}
 
                   {/* SECTION 4: Step 4 & 5 Live Production & Delivery Management */}
-                  {design.settlement && <DesignSettlement id={design.id} settlement={design.settlement} receipt={specsObj.balance_receipt} banks={bankAccounts} admin refresh={loadDesigns}/>}
+                  {design.settlement && <DesignSettlement id={design.id} settlement={design.settlement} receipt={specsObj.balance_receipt} banks={bankAccounts} atDelivery={currentStage==='ready_for_delivery' || currentStage==='delivered'} requestedAt={specsObj.delivery_balance_request?.requested_at} admin refresh={loadDesigns}/>}
                   {isPaymentVerified && (() => {
                     const nextStage = getNextProductionStage(currentStage);
                     const nextStageMeta = PRODUCTION_PIPELINE.find((s) => s.id === nextStage);
@@ -1412,21 +1388,24 @@ function AdminDesignsContent() {
                             <div className="text-xs font-bold text-stone-800 uppercase tracking-wider">
                               {isAm ? "ወደ ቀጣይ ደረጃ ይለፉ (በአንድ ጊዜ አንድ ደረጃ)" : "Advance One Stage"}
                             </div>
+                            {nextStage==='ready_for_delivery' && ledger && <p className="text-sm text-[#284735]">{ledger.state==='due' ? `Marking ready will notify the customer of the remaining ${etb(ledger.due!)}.` : ledger.state==='paid' ? 'Paid in full. Only a delivery notice will be sent.' : ledger.state==='review' ? 'The final receipt is already under review.' : 'Reconcile the payment record before requesting money.'}</p>}
+                            {issues.stageAction && <p role="alert" className="text-sm text-red-800">{issues.stageAction}</p>}
 
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                               <div>
-                                <label className="block text-[10px] font-bold text-stone-600 uppercase mb-1">
+                                <label htmlFor={controlId(design.id,'dispatchLocation')} className="block text-[10px] font-bold text-stone-600 uppercase mb-1">
                                   {nextStage === "ready_for_delivery" ? "Pickup / dispatch location *" : isAm ? "ቦታ / ክፍል" : "Location / station"}
                                 </label>
                                 <input
                                   type="text"
                                   placeholder="e.g. Addis Ababa Plant - Press 2"
+                                  {...inputProps('dispatchLocation')}
                                   value={stageLocations[design.id] ?? ""}
                                   onChange={(e) =>
                                     setStageLocations((prev) => ({ ...prev, [design.id]: e.target.value }))
                                   }
                                   className="w-full p-2.5 rounded-xl border border-stone-300 bg-white text-xs"
-                                />
+                                />{feedback('dispatchLocation')}
                               </div>
 
                               <div>
@@ -1521,15 +1500,15 @@ function AdminDesignsContent() {
                                   </option>
                                 ))}
                               </select>
-                              <input
-                                type="text"
+                              <div className="min-w-0"><label htmlFor={controlId(design.id,'correction')} className="text-xs font-semibold">Correction reason</label><input
+                                {...inputProps('correction')} type="text"
                                 placeholder={isAm ? "የማረሚያ ምክንያት *" : "Reason for correction *"}
                                 value={correctReasons[design.id] ?? ""}
                                 onChange={(e) =>
                                   setCorrectReasons((prev) => ({ ...prev, [design.id]: e.target.value }))
                                 }
-                                className="p-2.5 rounded-xl border border-amber-300 bg-white text-xs"
-                              />
+                                className="form-input text-xs"
+                              />{feedback('correction')}</div>
                             </div>
                             <div className="flex justify-end gap-2">
                               <button

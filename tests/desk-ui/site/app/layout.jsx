@@ -1,4 +1,5 @@
-import '../../../../src/app/globals.css';
+import './fixture.css';
+import { LanguageProvider } from '@/context/LanguageContext';
 export default function Layout({children}) {
-  return <html lang="en"><body><main className="mx-auto max-w-6xl p-4">{children}</main></body></html>;
+  return <html lang="en"><body><LanguageProvider><main className="mx-auto max-w-6xl p-4">{children}</main></LanguageProvider></body></html>;
 }

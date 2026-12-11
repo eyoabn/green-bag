@@ -123,14 +123,14 @@ export function getLocalUser(): AppUser | null {
 
 export function setLocalUser(user: AppUser | null) {
   if (typeof window === "undefined") return;
-  if (user) {
-    localStorage.setItem("arenguade_user", JSON.stringify(user));
-  } else {
-    localStorage.removeItem("arenguade_user");
-    localStorage.removeItem("arenguade_admin_authenticated");
-    sessionStorage.removeItem("arenguade_admin_authenticated");
-    for (const key of Object.keys(sessionStorage)) if (key.startsWith("greenwork:brief:")) sessionStorage.removeItem(key);
-  }
+  try {
+    if (user) localStorage.setItem("arenguade_user", JSON.stringify(user));
+    else {
+      localStorage.removeItem("arenguade_user"); localStorage.removeItem("arenguade_admin_authenticated");
+      sessionStorage.removeItem("arenguade_admin_authenticated");
+      for (const key of Object.keys(sessionStorage)) if (key.startsWith("greenwork:brief:")) sessionStorage.removeItem(key);
+    }
+  } catch { /* The verified cookie session still works when browser storage is unavailable. */ }
   window.dispatchEvent(new Event("arenguade_auth_change"));
 }
 

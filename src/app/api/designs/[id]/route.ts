@@ -121,7 +121,7 @@ export async function PATCH(
     console.error("PATCH /api/designs/[id] error:", err);
     const status = err instanceof WorkflowError ? err.status : err.status || 500;
     return NextResponse.json(
-      { error: status < 500 ? err.message : "Failed to update design" },
+      { error: status < 500 ? err.message : "Failed to update design", ...(err instanceof WorkflowError && err.fields ? {fields:err.fields} : {}) },
       { status }
     );
   }

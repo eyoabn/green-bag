@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect, use } from "react";
+import { useState, use } from "react";
+import { useDeskResource } from "@/components/useDeskResource";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { uploadFileSafely } from "@/utils/fileUpload";
@@ -35,9 +36,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   const orderId = resolvedParams.id;
   const router = useRouter();
 
-  const [order, setOrder] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const { data:order, loading, error, refresh:fetchOrder } = useDeskResource<any>(`/api/orders/${orderId}`,"order");
   const [actionSuccess, setActionSuccess] = useState("");
   const [copied, setCopied] = useState(false);
 
@@ -45,28 +44,6 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   const [fileToUpload, setFileToUpload] = useState<File | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
-
-  const fetchOrder = async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const res = await fetch(`/api/orders/${orderId}`);
-      const resJson = await res.json();
-      if (res.ok && resJson?.success && resJson.order) {
-        setOrder(resJson.order);
-      } else {
-        throw new Error(resJson?.error || "Order not found");
-      }
-    } catch (err: any) {
-      setError(err?.message || "Error retrieving order details");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchOrder();
-  }, [orderId]);
 
   const handleCancel = async () => {
     if (!confirm("Are you sure you want to cancel this order? This action cannot be undone.")) return;
@@ -152,8 +129,9 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     return (
       <div className="max-w-md mx-auto my-16 p-6 rounded-3xl bg-red-50 border border-red-200 text-center space-y-3">
         <AlertCircle size={32} className="text-red-600 mx-auto" />
-        <h3 className="font-serif text-lg font-bold text-red-900">Order Not Found</h3>
+        <h3 className="font-serif text-lg font-bold text-red-900">Order details unavailable</h3>
         <p className="text-xs text-red-700">{error || "Unable to view requested order"}</p>
+        <button onClick={fetchOrder} className="btn-secondary">Retry order</button>
         <Link
           href="/dashboard"
           className="inline-block px-5 py-2 bg-[#1E3B2E] text-white text-xs font-bold rounded-full"

@@ -51,7 +51,8 @@ export async function GET(
       .eq("id", orderId)
       .maybeSingle();
 
-    if (error || !order) {
+    if (error) throw error;
+    if (!order) {
       return NextResponse.json({ error: "Order not found." }, { status: 404 });
     }
 

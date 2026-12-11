@@ -3,11 +3,11 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import dynamic from "next/dynamic";
+import { BagTurntable } from "@/components/BagTurntable";
 import { useCurrency } from "@/components/CurrencyContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { sanitizeHref } from "@/utils/validation";
-import { BRAND_CONFIG } from "@/config/brand";
+import { BRAND_ART, BRAND_CONFIG, savedHeroArt } from "@/config/brand";
 import { 
   ShoppingBag, 
   BookOpen, 
@@ -26,23 +26,15 @@ import {
   Factory
 } from "lucide-react";
 
-// Dynamically import 3D Bag with zero SSR to prevent hydration issues
-const ThreeBagScene = dynamic(() => import("@/components/ThreeBag"), {
-  ssr: false,
-  loading: () => (
-    <div className="w-full h-full min-h-[360px] flex flex-col items-center justify-center text-stone-400 bg-stone-100 rounded-2xl animate-pulse">
-      <div className="w-12 h-14 border-2 border-dashed border-stone-300 rounded-lg flex items-center justify-center mb-3">
-        <Sparkles size={20} className="text-[#8C4B31]" />
-      </div>
-      <p className="text-xs font-semibold text-stone-600">Loading 3D bag...</p>
-    </div>
-  ),
-});
-
 interface HomeClientProps {
   initialProducts?: any[];
   initialWorkshops?: any[];
   initialSettings?: any;
+}
+
+// Keep the owner's wording, but give adjacent place names a natural line break.
+function displayCopy(text: string) {
+  return text.replace(/,(?=\p{L})/gu, ", ").replace(/[ \t]+([,)])/g, "$1");
 }
 
 export default function HomeClient({
@@ -54,7 +46,12 @@ export default function HomeClient({
   const { t, lang } = useLanguage();
 
   // Adaptive 3D rendering
-  const [canRender3D, setCanRender3D] = useState(false);
+  const [desktop, setDesktop] = useState(false);
+  const [saveData, setSaveData] = useState(false);
+  const [media, setMedia] = useState<"model" | "art" | null>(null);
+  const desktopModel = media === "model" || (media === null && !saveData);
+  const mobileModel = media === "model" && !desktop;
+  const [alternateArt, setAlternateArt] = useState(false);
 
   // Dynamic Content States initialized directly from Server SSR/ISR props
   const [featuredProducts, setFeaturedProducts] = useState<any[]>(initialProducts);
@@ -128,14 +125,20 @@ export default function HomeClient({
   const heroBadge = cmsContent.hero_badge || "Addis Ababa • Artisanal Kraft Guild";
   const heroHeadline = cmsContent.hero_headline || "Artisanal Kraft Packaging & Craft Academy";
   const heroSubline = cmsContent.hero_subline || "100% biodegradable kraft shopping bags, specialty coffee pouches, and luxury boutique carriers. Learn the trade in our Addis Ababa workshops or join live online masterclasses.";
-  const heroImage = sanitizeHref(cmsContent.hero_image, "/images/photo_3_2026-09-05_00-36-02.jpg");
+  const desktopPhoto = sanitizeHref(savedHeroArt(cmsContent.hero_image, cmsContent.artwork_version), BRAND_ART.banner);
   const heroCta1Text = cmsContent.hero_cta1_text || "Explore catalog";
   const heroCta1Link = sanitizeHref(cmsContent.hero_cta1_link, "/products");
   const heroCta2Text = cmsContent.hero_cta2_text || "Book workshop";
   const heroCta2Link = sanitizeHref(cmsContent.hero_cta2_link, "/learn/schedule");
 
   // Mobile-specific UI / UX controls from CMS
-  const mobileHeroImage = sanitizeHref(cmsContent.mobile_hero_image, heroImage);
+  const mobilePhoto = sanitizeHref(savedHeroArt(cmsContent.mobile_hero_image, cmsContent.artwork_version), desktopPhoto);
+  // Launch the new identity on existing installations without losing the owner's
+  // previous photo. Later selections made in the CMS can lead the gallery again.
+  const showPhoto = Boolean(cmsContent.artwork_version) !== alternateArt;
+  const heroImage = showPhoto ? desktopPhoto : BRAND_ART.banner;
+  const mobileHeroImage = showPhoto ? mobilePhoto : BRAND_ART.banner;
+  const switchArtLabel = showPhoto ? (lang === "am" ? "የፋብሪካውን ምልክት ይመልከቱ" : "View factory banner") : (lang === "am" ? "ፎቶውን ይመልከቱ" : "View featured photo");
   const mobileEyebrow = cmsContent.mobile_eyebrow || heroBadge;
   const mobileHeadline = cmsContent.mobile_headline || "Made by hand. Built for your brand.";
   const mobileSubline = cmsContent.mobile_subline || "Biodegradable paper packaging, shaped by Ethiopian craft and engineered for modern retail.";
@@ -162,19 +165,13 @@ export default function HomeClient({
   const stat3Val = cmsContent.stat_3_val || "100%";
   const stat3Label = cmsContent.stat_3_label || "Recyclable Kraft";
 
-  const heroContent = {
-    headline: heroHeadline,
-    subline: heroSubline,
-  };
-
   useEffect(() => {
-    // Device check for 3D hero
-    const isMobile = window.innerWidth < 768;
-    const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const isSaveData = (navigator as any).connection?.saveData === true;
-    if (!isMobile && !prefersReducedMotion && !isSaveData) {
-      setCanRender3D(true);
-    }
+    const screen = window.matchMedia("(min-width: 768px)");
+    const sync = () => setDesktop(screen.matches);
+    sync();
+    setSaveData(!!(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData);
+    screen.addEventListener("change", sync);
+    return () => screen.removeEventListener("change", sync);
   }, []);
 
   return (
@@ -190,16 +187,17 @@ export default function HomeClient({
       {/* 1. HERO SECTION */}
       {/* 1A. MOBILE HERO */}
       <section className="md:hidden w-full bg-[#F9F6F0]">
-        <div className="relative h-[104vw] max-h-[420px] overflow-hidden bg-[#d6c4aa]">
+        {mobileModel ? <div className="mx-4 mt-5"><BagTurntable live /></div> : <div className={mobileHeroImage === BRAND_ART.banner ? "relative mx-4 mt-5 aspect-[1200/630] overflow-hidden rounded-xl bg-[#f6eed9] shadow-md" : "relative h-[104vw] max-h-[420px] overflow-hidden bg-[#d6c4aa]"}>
           <Image
             src={mobileHeroImage}
-            alt={mobileHeadline}
+            unoptimized={mobileHeroImage === BRAND_ART.banner}
+            alt={mobileHeroImage === BRAND_ART.banner ? BRAND_ART.bannerAlt : mobileHeadline}
             fill
-            priority
-            sizes="100vw"
+            loading="eager"
+            sizes="(min-width: 768px) 1px, 100vw"
             className="object-cover object-center"
           />
-          <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-stone-950/60 pointer-events-none" />
+          {mobileHeroImage !== BRAND_ART.banner && <><div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-stone-950/60 pointer-events-none" />
           
           {/* Craft Seal Stamp (AA Addis Ababa) */}
           <div className="craft-seal" aria-hidden="true">
@@ -213,6 +211,11 @@ export default function HomeClient({
             <span className="status-dot" />
             <span>{imageCaption}</span>
           </div>
+          </>}
+        </div>}
+        <div className="mx-4 flex flex-wrap justify-end gap-4 text-xs font-semibold text-[#28523e] underline underline-offset-4">
+          {!mobileModel && mobilePhoto !== BRAND_ART.banner && <button type="button" onClick={() => setAlternateArt(!alternateArt)} className="min-h-11">{switchArtLabel}</button>}
+          <button type="button" onClick={() => setMedia(mobileModel ? "art" : "model")} className="min-h-11">{mobileModel ? "Back to artwork" : "Inspect the bag in 3D"}</button>
         </div>
 
         <div className="px-4 pt-6 pb-4">
@@ -221,7 +224,7 @@ export default function HomeClient({
             <span>{mobileEyebrow}</span>
           </div>
           <h1 className="font-serif text-[34px] font-semibold leading-[1.04] tracking-tight text-[#1E3B2E] mt-2 mb-2 whitespace-pre-line">
-            {mobileHeadline}
+            {displayCopy(mobileHeadline)}
           </h1>
           <p className="text-xs font-semibold text-[#8C4B31] mb-2">
             {BRAND_CONFIG.amharicTagline}
@@ -316,33 +319,33 @@ export default function HomeClient({
         </div>
       </section>
 
-      {/* 1B. DESKTOP HERO SECTION (Editorial Forest Green & Kraft Stage) */}
-      <section className="hidden md:block relative w-full py-12 md:py-20 border-b border-[#1E3B2E] bg-[#1E3B2E] text-white">
+      {/* The model leads on desktop. Only its stage carries the studio-green backdrop. */}
+      <section className="hidden md:block relative w-full py-16 lg:py-20 border-b border-[#d9d2be] bg-linear-to-br from-[#fbf8ef] via-[#f5efdf] to-[#eae4d3] text-[#193c2f]">
         <div className="max-w-7xl mx-auto px-4 sm:px-8 w-full">
           <div className="grid grid-cols-1 md:grid-cols-12 gap-8 md:gap-12 items-center">
             
             {/* Left: Value Proposition */}
             <div className="md:col-span-7 flex flex-col gap-5">
-              <div className="inline-flex items-center gap-2.5 text-[#E0B382] text-[11px] font-bold uppercase tracking-[0.18em] w-fit">
-                <span className="w-6 h-px bg-[#E0B382] inline-block" />
+              <div className="inline-flex items-center gap-2.5 text-[#80522e] text-[11px] font-bold uppercase tracking-[0.18em] w-fit">
+                <span className="w-6 h-px bg-[#997b4b] inline-block" />
                 <span>
-                  {cmsContent.hero_badge || (lang === "am" ? t.hero_badge : heroBadge)}
+                  {displayCopy(cmsContent.hero_badge || (lang === "am" ? t.hero_badge : heroBadge))}
                 </span>
               </div>
 
-              <h1 className="font-serif text-3xl sm:text-5xl lg:text-6xl font-bold leading-[1.04] text-white tracking-tight">
-                {cmsContent.hero_headline || (lang === "am" ? t.hero_headline : heroHeadline)}
+              <h1 className="font-serif text-4xl lg:text-6xl font-semibold leading-[1.04] text-balance tracking-tight">
+                {displayCopy(cmsContent.hero_headline || (lang === "am" ? t.hero_headline : heroHeadline))}
               </h1>
 
-              <p className="text-white/75 text-sm sm:text-lg max-w-xl leading-relaxed">
+              <p className="text-[#55594d] text-sm lg:text-base max-w-xl leading-relaxed">
                 {cmsContent.hero_subline || (lang === "am" ? t.hero_subline : heroSubline)}
               </p>
 
               {/* Actions */}
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2">
+              <div className="flex flex-wrap items-center gap-3 pt-2">
                 <Link 
                   href={heroCta1Link} 
-                  className="bg-[#8C4B31] hover:bg-[#a65a3c] text-white font-bold px-6 py-3.5 rounded-xl touch-target text-center inline-flex items-center justify-center gap-2.5 transition-colors shadow-md"
+                  className="bg-[#1e4939] hover:bg-[#153829] text-white font-bold px-5 py-3 rounded-xl touch-target text-center inline-flex items-center justify-center gap-2.5 transition-colors shadow-sm"
                 >
                   <ShoppingBag size={18} />
                   <span>{heroCta1Text || t.hero_cta_portfolio}</span>
@@ -351,60 +354,34 @@ export default function HomeClient({
 
                 <Link 
                   href={heroCta2Link} 
-                  className="border border-white/50 hover:border-white text-white font-bold px-6 py-3.5 rounded-xl touch-target text-center inline-flex items-center justify-center gap-2 transition-colors"
+                  className="border border-[#a29e88] hover:border-[#184737] text-[#184737] font-bold px-5 py-3 rounded-xl touch-target text-center inline-flex items-center justify-center gap-2 transition-colors"
                 >
-                  <BookOpen size={18} className="text-[#E0B382]" />
+                  <BookOpen size={18} />
                   <span>{heroCta2Text || t.hero_cta_design}</span>
                 </Link>
               </div>
 
               {/* Trust Badges */}
-              <div className="pt-5 mt-2 border-t border-white/15 flex flex-wrap items-center gap-3 text-xs font-semibold text-white/80">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 border border-white/15">
-                  <CheckCircle2 size={14} className="text-[#E0B382]" /> {stat1Val} {stat1Label}
-                </span>
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 border border-white/15">
-                  <CheckCircle2 size={14} className="text-[#E0B382]" /> {stat2Val} {stat2Label}
-                </span>
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 border border-white/15">
-                  <CheckCircle2 size={14} className="text-[#E0B382]" /> {stat3Val} {stat3Label}
-                </span>
+              <div className="mt-2 grid grid-cols-3 gap-3 border-t border-[#c9c4b2] pt-4">
+                {[[stat1Val, stat1Label], [stat2Val, stat2Label], [stat3Val, stat3Label]].map(([value, label]) =>
+                  <div key={label}><strong className="block font-serif text-xl font-semibold">{value}</strong><span className="text-[11px] font-semibold text-[#626452]">{label}</span></div>)}
               </div>
             </div>
 
-            {/* Right: 3D Studio Bag */}
-            <div className="md:col-span-5">
-              <div className="relative aspect-square w-full rounded-3xl bg-white border border-stone-200/90 shadow-lg flex items-center justify-center overflow-hidden">
-                {canRender3D ? (
-                  <>
-                    <ThreeBagScene />
-                    <div className="absolute bottom-3 right-3 bg-white/90 backdrop-blur-xs px-3 py-1 rounded-full text-[10px] font-bold text-stone-700 border border-stone-200 shadow-xs pointer-events-none">
-                      360° Interactive Bag
-                    </div>
-                  </>
-                ) : (
-                  <div className="relative w-full h-full">
-                    <Image
-                      src={heroImage}
-                      alt={heroHeadline}
-                      fill
-                      priority
-                      sizes="(max-width: 768px) 100vw, 500px"
-                      className="object-cover"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent pointer-events-none" />
-                    <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between text-white text-[11px] font-semibold">
-                      <span className="bg-stone-900/80 backdrop-blur-md px-3 py-1 rounded-full shadow-xs">
-                        Bespoke Ethiopian Kraft
-                      </span>
-                      <span className="bg-[#8C4B31]/90 backdrop-blur-md px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider">
-                        Addis Ababa
-                      </span>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
+            <figure className="md:col-span-5 min-w-0">
+              {desktopModel ? <BagTurntable live={desktop} /> : <div className="rounded-xl border border-[#c6bca4] bg-[#fbf8ed] p-2 shadow-[3px_5px_0_#dbd3be,0_16px_32px_-18px_#433b28]">
+                  <Image src={heroImage} unoptimized={heroImage === BRAND_ART.banner} alt={heroImage === BRAND_ART.banner ? BRAND_ART.bannerAlt : heroHeadline}
+                    width={1200} height={630} loading="eager" sizes="(max-width: 767px) 1px, (max-width: 1280px) 48vw, 580px"
+                    className="aspect-[1200/630] w-full rounded-md object-cover" />
+              </div>}
+              <figcaption className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-[#605f50]">
+                <span>{lang === "am" ? BRAND_CONFIG.amharicTagline : imageCaption}</span>
+                {!desktopModel && desktopPhoto !== BRAND_ART.banner && <button type="button" onClick={() => setAlternateArt(!alternateArt)} className="min-h-11 font-semibold underline underline-offset-4">{switchArtLabel}</button>}
+                <button type="button" onClick={() => setMedia(desktopModel ? "art" : "model")} className="min-h-11 font-semibold text-[#234c3b] underline decoration-[#b3ad97] underline-offset-4 hover:decoration-current">
+                  {desktopModel ? "View workshop artwork" : "Inspect the bag in 3D"}
+                </button>
+              </figcaption>
+            </figure>
 
           </div>
         </div>

@@ -2,7 +2,8 @@
 
 import { useState, useEffect, Suspense } from "react";
 import Link from "next/link";
-import Image from "next/image";
+import { BrandMark } from "@/components/BrandMark";
+import { BRAND_CONFIG } from "@/config/brand";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { User, ShoppingBag, BookOpen, LogOut, Menu, X, ArrowLeft, Sparkles, Layers, ShieldCheck, ArrowRight, Bell } from "lucide-react";
 import { createClient } from "@/utils/supabase/client";
@@ -60,11 +61,7 @@ function DashboardLayoutContent({ children }: { children: React.ReactNode }) {
       {/* Mobile Top App Bar */}
       <div className="md:hidden bg-white px-6 py-3 border-b border-stone-200 flex items-center justify-between sticky top-0 z-30 shadow-sm">
         <div className="flex items-center gap-2">
-          <div className={`w-8 h-8 rounded-full flex items-center justify-center font-serif font-bold text-xs ${
-            user?.role === "admin" ? "bg-red-900 text-white" : user?.role === "teacher" ? "bg-[#8C4B31] text-white" : "bg-[#1E3B2E] text-[#E0B382]"
-          }`}>
-            {userName.charAt(0)}
-          </div>
+          <BrandMark className="h-8 w-7" label={BRAND_CONFIG.shortName} />
           <div>
             <p className="text-xs font-bold text-stone-900">{userName}</p>
             <p className="text-[10px] text-stone-500">{roleLabel}</p>
@@ -91,16 +88,10 @@ function DashboardLayoutContent({ children }: { children: React.ReactNode }) {
         {/* Brand Header */}
         <div className="px-6 pt-2 pb-3 border-b border-stone-100 flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-xl bg-[#FAF7F2] border border-stone-200/80 p-0.5 flex items-center justify-center shrink-0 shadow-2xs overflow-hidden">
-            <Image
-              src="/images/arenguade-icon-transparent.png"
-              alt="Arenguade Logo"
-              width={32}
-              height={32}
-              className="w-full h-full object-contain"
-            />
+            <BrandMark className="h-7 w-6" />
           </div>
           <div>
-            <span className="font-serif font-bold text-stone-900 text-sm block leading-tight">Arenguade Portal</span>
+            <span className="font-serif font-bold text-stone-900 text-sm block leading-tight">{BRAND_CONFIG.shortName}</span>
             <span className="text-[10px] text-stone-500 uppercase tracking-wider">Member Workspace</span>
           </div>
         </div>

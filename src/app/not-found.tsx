@@ -1,5 +1,6 @@
 import Link from "next/link";
-import Image from "next/image";
+import { BrandMark } from "@/components/BrandMark";
+import { BRAND_CONFIG } from "@/config/brand";
 import { ArrowLeft, ShoppingBag } from "lucide-react";
 
 export default function NotFound() {
@@ -7,13 +8,7 @@ export default function NotFound() {
     <div className="min-h-screen bg-[#F9F6F0] flex flex-col items-center justify-center p-6 text-center">
       <div className="max-w-md w-full bg-white p-8 sm:p-10 rounded-3xl border border-stone-200 shadow-xl space-y-6 animate-in fade-in zoom-in-95">
         <div className="w-16 h-16 rounded-2xl bg-[#FAF7F2] border border-stone-200 p-2 flex items-center justify-center mx-auto shadow-xs overflow-hidden">
-          <Image
-            src="/images/arenguade-icon-transparent.png"
-            alt="Arenguade Logo"
-            width={56}
-            height={56}
-            className="w-full h-full object-contain"
-          />
+          <BrandMark className="h-12 w-10" label={BRAND_CONFIG.shortName} />
         </div>
 
         <div className="space-y-2">
@@ -47,7 +42,7 @@ export default function NotFound() {
       </div>
 
       <p className="text-[11px] text-stone-400 mt-6 font-mono">
-        Ethiopia Arenguade Paper Product • Addis Ababa
+        {BRAND_CONFIG.companyName} · Addis Ababa
       </p>
     </div>
   );

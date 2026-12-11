@@ -62,8 +62,8 @@
 | `/api/auth/login` | POST | Public | Authenticates credentials with Supabase Auth, rate limited (10/min), sets session cookies |
 | `/api/auth/signup` | POST | Public | Validated via Zod, rate limited (5/min), registers user in `auth.users`, creates profile with default `customer` role |
 | `/api/auth/logout` | POST | Authenticated | Clears Supabase session and auth cookies |
-| `/api/auth/forgot-password` | POST | Public | Triggers Supabase password recovery email, rate limited |
-| `/api/auth/reset-password` | POST | Authenticated | Updates password securely for authenticated user token |
+| `/api/auth/forgot-password` | POST | Public | Rate-limited account lookup and request queue; admin approval dispatches a recovery email |
+| `/api/auth/reset-password` | POST | Emailed recovery code | Verifies the account-bound recovery exchange and updates only that account; browser sign-in cookies are not used |
 | `/api/profile` | GET, PATCH | Authenticated | Reads and updates user profile (full name, phone, avatar URL) |
 | `/api/products` | GET, POST, PATCH, DELETE | GET: Public, Mutate: Admin | Full catalog CRUD with multi-image array storage and availability toggle |
 | `/api/products/[id]` | GET | Public | Returns single product details with image normalization |

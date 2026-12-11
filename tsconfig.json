@@ -32,6 +32,7 @@
   ],
   "exclude": [
     "node_modules",
+    "tests/desk-ui/site/.next",
     "mobile-design-ref",
     "Packaging Manufacturer Platform",
     "Ethiopian Craft Commerce App (1)"

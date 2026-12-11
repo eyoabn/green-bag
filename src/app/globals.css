@@ -213,31 +213,6 @@ textarea:focus-visible {
   --color-paper: #ffffff;
 }
 
-/* 1. Brand Mark Polygon (Geez አ Symbol - Mobile Only) */
-@media (min-width: 768px) {
-  .brand-mark {
-    display: none !important;
-  }
-}
-
-@media (max-width: 767px) {
-  .brand-mark {
-    display: grid;
-    width: 36px;
-    height: 40px;
-    place-items: center;
-    color: var(--color-kraft);
-    background: var(--color-forest);
-    clip-path: polygon(50% 0, 92% 18%, 88% 82%, 50% 100%, 12% 82%, 8% 18%);
-  }
-
-  .brand-mark span {
-    font-family: var(--font-serif);
-    font-size: 19px;
-    line-height: 1;
-  }
-}
-
 .brand-copy {
   display: flex;
   flex-direction: column;
@@ -1216,6 +1191,5 @@ textarea:focus-visible {
   color: var(--color-muted);
   font-size: 9px;
 }
-
 
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { 
   DollarSign, 
@@ -30,6 +30,7 @@ interface RevenueDataPoint {
 }
 
 interface AdminStats {
+  unreconciledTuition: number;
   pendingPayments: number;
   pendingOrderPayments: number;
   pendingEnrollmentPayments: number;
@@ -65,26 +66,30 @@ export default function AdminDashboardPage() {
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const reads = useRef<AbortController | null>(null);
 
-  const fetchStats = async () => {
+  const fetchStats = async (quiet = false) => {
+    reads.current?.abort(); const abort = new AbortController(); reads.current = abort;
     try {
-      setIsLoading(true);
-      setError(null);
-      const res = await fetch("/api/admin/stats");
-      if (!res.ok) {
-        throw new Error(`Failed to load data (${res.status})`);
-      }
+      if (!quiet) setIsLoading(true);
+      const res = await fetch("/api/admin/stats", { cache: "no-store", signal: abort.signal });
       const data = await res.json();
-      setStats(data);
+      if (!res.ok) {
+        throw new Error(data.error || "The operations overview is unavailable. Please retry.");
+      }
+      if (!abort.signal.aborted) { setStats(data); setError(null); }
     } catch (err: any) {
-      setError(err?.message || "Error loading dashboard metrics");
+      if (!abort.signal.aborted) setError(err?.message || "Error loading dashboard metrics");
     } finally {
-      setIsLoading(false);
+      if (!abort.signal.aborted) setIsLoading(false);
     }
   };
 
   useEffect(() => {
     fetchStats();
+    const refresh = () => { if (!document.hidden) void fetchStats(true); };
+    const timer = window.setInterval(refresh, 30000); window.addEventListener("focus",refresh);
+    return () => { clearInterval(timer); window.removeEventListener("focus",refresh); reads.current?.abort(); };
   }, []);
 
   const maxRevenue = stats
@@ -155,7 +160,7 @@ export default function AdminDashboardPage() {
           <p className="font-bold">Failed to load admin operations</p>
           <p className="text-stone-500 mt-1">{error}</p>
           <button
-            onClick={fetchStats}
+            onClick={() => void fetchStats()}
             className="mt-4 px-4 py-2 bg-red-800 text-white font-bold rounded-full text-xs cursor-pointer"
           >
             Retry
@@ -299,7 +304,8 @@ export default function AdminDashboardPage() {
             <span data-testid="stat-revenue-value" className="font-serif text-2xl font-bold text-stone-900 mt-1 block">
               {stats.totalRevenue.toLocaleString()} <span className="text-xs font-sans font-normal text-stone-500">ETB</span>
             </span>
-            <span className="text-[10px] text-emerald-700 mt-1 block font-medium">All cleared payments</span>
+            <span className="text-[10px] text-emerald-700 mt-1 block font-medium">Recorded, verified receipts</span>
+            {stats.unreconciledTuition > 0 && <span className="mt-1 block text-[11px] text-amber-800">Excluded: {stats.unreconciledTuition} historical tuition record(s) without a verified amount or date.</span>}
           </div>
 
           <div className="bg-white p-5 rounded-2xl border border-stone-200">
@@ -335,9 +341,9 @@ export default function AdminDashboardPage() {
 
           <div className="h-36 flex items-end gap-1.5 pt-6">
             {stats.revenueOverTime.map((d, i) => {
-              const heightPct = Math.max(8, (d.totalRevenue / maxRevenue) * 100);
+              const heightPct = d.totalRevenue > 0 ? Math.max(1, (d.totalRevenue / maxRevenue) * 100) : 0;
               return (
-                <div key={i} className="flex-1 flex flex-col items-center gap-1 group relative">
+                <div key={i} className="h-full flex-1 flex flex-col justify-end items-center gap-1 group relative">
                   {/* Interactive Desktop Hover Tooltip */}
                   <div className="absolute -top-14 left-1/2 -translate-x-1/2 hidden group-hover:flex flex-col items-center bg-stone-900 text-white text-[10px] py-1 px-2.5 rounded-xl pointer-events-none z-30 whitespace-nowrap shadow-xl border border-stone-700 animate-in fade-in duration-150">
                     <span className="font-bold text-[#E0B382]">{d.totalRevenue.toLocaleString()} ETB</span>

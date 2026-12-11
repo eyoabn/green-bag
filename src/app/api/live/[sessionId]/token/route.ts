@@ -34,6 +34,7 @@ export async function POST(
       return NextResponse.json({ error: "Class session not found." }, { status: 404 });
     }
     const session = sessRows[0];
+    if (session.type !== "live") return NextResponse.json({error:"This is an in-person class."},{status:400});
 
     const roomName = session.livekit_room_name || `arenguade-live-${session.id.substring(0, 8)}`;
     const isHost = user.role === "admin" || session.teacher_id === user.id;

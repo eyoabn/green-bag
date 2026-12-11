@@ -40,6 +40,9 @@ jobs:
       - name: Product workflow (disposable PostgreSQL)
         run: npm run test:products
 
+      - name: Password recovery (disposable PostgreSQL and mail provider)
+        run: npm run test:recovery
+
       - name: Production build
         env:
           NEXT_PUBLIC_SUPABASE_URL: "https://placeholder-project.supabase.co"
@@ -52,5 +55,8 @@ jobs:
       - name: Install test browser
         run: npx playwright install --with-deps chromium
 
-      - name: Studio on phone and desktop
+      - name: Studio, branding and recovery on phone and desktop
         run: npm run test:product-ui
+
+      - name: Owner and customer settlement desks
+        run: npm run test:desks

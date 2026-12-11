@@ -21,7 +21,7 @@ import {
 interface TableStat {
   table: string;
   label: string;
-  count: number;
+  count: number | null;
   rlsEnabled: boolean;
   status: string;
 }
@@ -68,18 +68,21 @@ export default function AdminDatabaseDashboardPage() {
     setIsRefreshing(true);
     setErrorMsg("");
     try {
-      const res = await fetch("/api/admin/database");
+      const res = await fetch("/api/admin/database", {cache:"no-store"});
       const data = await res.json();
       if (res.ok && data.success) {
         setHealth(data.health);
         setTableStats(data.tableStats || []);
         setStorageBuckets(data.storageBuckets || []);
         setRecentEvents(data.recentEvents || []);
+        return data.health as DbHealth;
       } else {
         throw new Error(data.error || "Failed to inspect database state");
       }
     } catch (err: any) {
       setErrorMsg(err.message || "Unable to reach database monitor API.");
+      setHealth(null); setTableStats([]); setStorageBuckets([]); setRecentEvents([]);
+      return null;
     } finally {
       setLoading(false);
       setIsRefreshing(false);
@@ -93,12 +96,10 @@ export default function AdminDatabaseDashboardPage() {
     return () => clearInterval(interval);
   }, []);
 
-  const handleRunHealthCheck = () => {
-    setCheckPassed("Running integrity diagnostics...");
-    setTimeout(() => {
-      setCheckPassed("✅ All 12 tables, RLS policies, foreign keys, and sequence generators are 100% healthy!");
-      setTimeout(() => setCheckPassed(null), 6000);
-    }, 800);
+  const handleRunHealthCheck = async () => {
+    setCheckPassed(null);
+    const current = await fetchDatabaseStats();
+    if (current) setCheckPassed(`Checked ${current.totalTables} application tables: ${current.status.toLowerCase()}. Row-level security enabled on ${current.rlsEnforced}.`);
   };
 
   return (
@@ -124,6 +125,7 @@ export default function AdminDatabaseDashboardPage() {
         <div className="flex items-center gap-2.5 self-start sm:self-auto">
           <button
             onClick={handleRunHealthCheck}
+            disabled={isRefreshing}
             className="px-4 py-2.5 rounded-2xl bg-[#1E3B2E] hover:bg-[#8C4B31] text-white text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
           >
             <ShieldCheck size={14} className="text-[#E0B382]" />
@@ -166,14 +168,14 @@ export default function AdminDatabaseDashboardPage() {
           </div>
           <div className="flex items-baseline gap-2">
             <span className="font-serif text-2xl font-bold text-stone-900">
-              {health?.status || "HEALTHY"}
+              {health?.status || (loading ? "Checking…" : "Unavailable")}
             </span>
             <span className="text-[11px] font-bold text-emerald-700 bg-emerald-100/70 px-2 py-0.5 rounded-full">
-              {health?.latencyMs ? `${health.latencyMs} ms` : "Online"}
+              {health ? `${health.latencyMs} ms` : "—"}
             </span>
           </div>
           <p className="text-[11px] text-stone-500 font-mono truncate">
-            {health?.version || "PostgreSQL 15 (Supabase)"}
+            {health?.version || "—"}
           </p>
         </div>
 
@@ -186,14 +188,14 @@ export default function AdminDatabaseDashboardPage() {
           </div>
           <div className="flex items-baseline gap-2">
             <span className="font-serif text-2xl font-bold text-stone-900">
-              {health?.totalRows.toLocaleString() || "0"}
+              {health?.totalRows.toLocaleString() ?? "—"}
             </span>
             <span className="text-[11px] font-bold text-blue-700 bg-blue-100/70 px-2 py-0.5 rounded-full">
               Live Rows
             </span>
           </div>
           <p className="text-[11px] text-stone-500">
-            Across {health?.totalTables || 11} public application tables
+            Across {health?.totalTables ?? "—"} tracked application tables
           </p>
         </div>
 
@@ -205,13 +207,13 @@ export default function AdminDatabaseDashboardPage() {
             </span>
           </div>
           <div className="flex items-baseline gap-2">
-            <span className="font-serif text-2xl font-bold text-stone-900">100%</span>
+            <span className="font-serif text-2xl font-bold text-stone-900">{health?.rlsEnforced ?? "—"}</span>
             <span className="text-[11px] font-bold text-purple-700 bg-purple-100/70 px-2 py-0.5 rounded-full">
-              Protected
+              RLS enabled
             </span>
           </div>
           <p className="text-[11px] text-stone-500">
-            Tenant isolation & signed URLs active
+            Measured on tracked application tables
           </p>
         </div>
 
@@ -223,9 +225,9 @@ export default function AdminDatabaseDashboardPage() {
             </span>
           </div>
           <div className="flex items-baseline gap-2">
-            <span className="font-serif text-2xl font-bold text-stone-900">4 Buckets</span>
+            <span className="font-serif text-2xl font-bold text-stone-900">{health ? storageBuckets.length : "—"} Buckets</span>
             <span className="text-[11px] font-bold text-amber-800 bg-amber-100/70 px-2 py-0.5 rounded-full">
-              {health?.dbSize || "Active"}
+              {health?.dbSize || "—"}
             </span>
           </div>
           <p className="text-[11px] text-stone-500">
@@ -255,8 +257,8 @@ export default function AdminDatabaseDashboardPage() {
                 <div className="space-y-0.5">
                   <div className="flex items-center gap-2">
                     <span className="font-mono text-xs font-bold text-stone-900">{item.table}</span>
-                    <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                      RLS ACTIVE
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${item.rlsEnabled ? "text-emerald-800 bg-emerald-50" : "text-amber-900 bg-amber-100"}`}>
+                      {item.rlsEnabled ? "RLS ACTIVE" : item.status}
                     </span>
                   </div>
                   <p className="text-[11px] text-stone-500">{item.label}</p>
@@ -264,7 +266,7 @@ export default function AdminDatabaseDashboardPage() {
 
                 <div className="text-right shrink-0">
                   <span className="font-mono font-bold text-sm text-[#8C4B31]">
-                    {item.count.toLocaleString()}
+                    {item.count?.toLocaleString() ?? "—"}
                   </span>
                   <span className="text-[10px] text-stone-400 block uppercase">Records</span>
                 </div>
@@ -321,23 +323,23 @@ export default function AdminDatabaseDashboardPage() {
           <div className="bg-[#1E3B2E] text-white rounded-3xl p-6 shadow-md space-y-3">
             <div className="flex items-center gap-2">
               <ShieldCheck size={18} className="text-[#E0B382]" />
-              <h3 className="font-serif text-base font-bold text-white">Database Security Enforcement</h3>
+              <h3 className="font-serif text-base font-bold text-white">Database coverage</h3>
             </div>
             <p className="text-xs text-emerald-100/90 leading-relaxed">
-              Every table has PostgreSQL Row-Level Security enabled. Customer accounts cannot access administrative payment queues, escalate roles, or view other customers&apos; bank slips.
+              {health ? `${tableStats.filter(t=>t.rlsEnabled).length} of ${tableStats.length} tracked tables report row-level security enabled.` : "Awaiting database measurements."}
             </p>
             <div className="pt-2 border-t border-emerald-900/60 space-y-1.5 text-[11px] text-emerald-200">
               <div className="flex items-center gap-2">
                 <CheckCircle2 size={13} className="text-[#E0B382]" />
-                <span>Zero unauthenticated storage listing</span>
+                <span>{storageBuckets.filter(b=>!b.isPublic).length} private buckets in the latest scan</span>
               </div>
               <div className="flex items-center gap-2">
                 <CheckCircle2 size={13} className="text-[#E0B382]" />
-                <span>15-minute expiring signed proof URLs</span>
+                <span>Receipt previews use 15-minute signed links</span>
               </div>
               <div className="flex items-center gap-2">
                 <CheckCircle2 size={13} className="text-[#E0B382]" />
-                <span>Atomic capacity decrements for academy seating</span>
+                <span>Payment records are listed separately from orders</span>
               </div>
             </div>
           </div>

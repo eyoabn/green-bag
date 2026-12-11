@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import Image from "next/image";
+import { BrandMark } from "@/components/BrandMark";
 import { usePathname } from "next/navigation";
 import { BRAND_CONFIG } from "@/config/brand";
 import { 
@@ -89,14 +89,8 @@ export default function Footer() {
           {/* Brand Column */}
           <div className="lg:col-span-2 flex flex-col gap-5">
             <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-2xl bg-white/10 p-1 backdrop-blur-xs border border-white/15 flex items-center justify-center shrink-0 shadow-sm overflow-hidden">
-                <Image
-                  src="/images/arenguade-icon-transparent.png"
-                  alt="Arenguade Packaging & Craft Academy"
-                  width={48}
-                  height={48}
-                  className="w-full h-full object-contain"
-                />
+              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-[#f6eed9]">
+                <BrandMark className="h-11 w-9" />
               </div>
               <div className="flex flex-col">
                 <span className="font-serif text-2xl font-bold tracking-tight text-white leading-tight">

@@ -1,197 +1,79 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { ArrowRight, Sparkles, CheckCircle2, AlertCircle, Lock } from "lucide-react";
-import { createClient } from "@/utils/supabase/client";
+import { useSearchParams } from "next/navigation";
+import { CheckCircle2, LockKeyhole } from "lucide-react";
+import { isValidUUID } from "@/utils/uuid";
+import { BrandSignature } from "@/components/BrandMark";
 
-export default function ResetPasswordPage() {
-  const router = useRouter();
+function ResetForm() {
+  const params = useSearchParams();
+  const flow = params.get("flow") || "";
+  const code = params.get("code") || "";
   const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
-  const [errorMessage, setErrorMessage] = useState("");
-  const [successMessage, setSuccessMessage] = useState("");
-  const [sessionReady, setSessionReady] = useState(false);
+  const [confirm, setConfirm] = useState("");
+  const [pending, setPending] = useState(false);
+  const [finished, setFinished] = useState(false);
+  const [expired, setExpired] = useState(false);
+  const [error, setError] = useState("");
+  const hasLink = isValidUUID(flow) && !!code && code.length <= 512 && !params.has("error") && !expired;
 
   useEffect(() => {
-    const supabase = createClient();
-    let subscription: { unsubscribe: () => void } | null = null;
-
-    async function initRecoverySession() {
-      // Support PKCE recovery links (?code=...) as well as implicit hash (#access_token=...)
-      if (typeof window !== "undefined") {
-        const params = new URLSearchParams(window.location.search);
-        const code = params.get("code");
-        if (code) {
-          await supabase.auth.exchangeCodeForSession(code).catch(() => {});
-        }
-      }
-
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session) {
-        setSessionReady(true);
-        return;
-      }
-
-      const { data } = supabase.auth.onAuthStateChange((event, nextSession) => {
-        if (event === "PASSWORD_RECOVERY" || nextSession) {
-          setSessionReady(true);
-        }
-      });
-      subscription = data.subscription;
-    }
-
-    initRecoverySession();
-    return () => {
-      subscription?.unsubscribe();
-    };
+    // Retire legacy implicit links without letting any browser auth client import them.
+    if (window.location.hash) window.history.replaceState(null, "", window.location.pathname + window.location.search);
   }, []);
 
-  const handleReset = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsLoading(true);
-    setErrorMessage("");
-    setSuccessMessage("");
-
-    if (password.length < 8) {
-      setErrorMessage("Password must be at least 8 characters long.");
-      setIsLoading(false);
-      return;
-    }
-
-    if (password !== confirmPassword) {
-      setErrorMessage("Passwords do not match. Please re-enter.");
-      setIsLoading(false);
-      return;
-    }
-
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (!hasLink || pending || finished) return;
+    setError("");
+    if (password !== confirm) { setError("The passwords do not match. Enter the same password in both fields."); return; }
+    setPending(true);
     try {
-      const supabase = createClient();
-      const { error } = await supabase.auth.updateUser({
-        password: password,
+      const res = await fetch("/api/auth/reset-password", {
+        method: "POST", credentials: "omit", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ flow, code, password }),
       });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setPassword(""); setConfirm(""); setFinished(true);
+        window.history.replaceState(null, "", "/reset-password");
+      } else if (res.status === 401) {
+        setPassword(""); setConfirm(""); setExpired(true);
+        window.history.replaceState(null, "", "/reset-password");
+      } else { setError(data.error || "Could not update the password. Please try again."); }
+    } catch { setError("Could not reach the recovery service. Please try again."); }
+    finally { setPending(false); }
+  }
 
-      if (error) {
-        // If client session is not loaded, try server API endpoint as fallback
-        const res = await fetch("/api/auth/reset-password", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ password }),
-        });
-        const resJson = await res.json().catch(() => null);
-
-        if (!res.ok || resJson?.error) {
-          throw new Error(resJson?.error || error.message || "Failed to update password.");
-        }
-      }
-
-      setSuccessMessage("Your password has been successfully updated! Redirecting to login...");
-      setTimeout(() => {
-        router.push("/login?message=password_updated");
-      }, 1500);
-    } catch (err: any) {
-      setErrorMessage(err?.message || "Failed to reset password. The link may have expired.");
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  return (
-    <div className="flex flex-col min-h-screen pt-24 pb-16 bg-[#F9F6F0] items-center justify-center px-4">
-      <div className="w-full max-w-md bg-white p-8 md:p-10 rounded-3xl border border-stone-200 shadow-xl relative overflow-hidden">
-        {/* Ambient Top Glow */}
-        <div className="absolute top-0 left-0 w-36 h-36 bg-[#1E3B2E]/5 rounded-br-full pointer-events-none" />
-
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#1E3B2E]/10 text-[#1E3B2E] text-xs font-bold uppercase tracking-wider mb-2">
-            <Lock size={13} />
-            <span>Secure Password Reset</span>
-          </div>
-          <h1 className="font-serif text-3xl font-bold text-stone-900 mb-2">Set New Password</h1>
-          <p className="text-xs text-stone-500">
-            Choose a strong password with at least 8 characters.
-          </p>
-        </div>
-
-        {!sessionReady && !successMessage && (
-          <div className="mb-5 p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-center gap-2">
-            <AlertCircle size={16} className="shrink-0" />
-            <span>Open this page directly from your password reset email link. If your link expired, request a new one.</span>
-          </div>
-        )}
-
-        {errorMessage && (
-          <div className="mb-5 p-3.5 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
-            <AlertCircle size={16} className="shrink-0" />
-            <span className="font-medium">{errorMessage}</span>
-          </div>
-        )}
-
-        {successMessage && (
-          <div className="mb-5 p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2 font-medium">
-            <CheckCircle2 size={16} className="shrink-0 text-emerald-600" />
-            <span>{successMessage}</span>
-          </div>
-        )}
-
-        <form onSubmit={handleReset} className="flex flex-col gap-4 text-xs">
-          <div>
-            <label className="block font-bold text-stone-700 uppercase tracking-wider mb-1">
-              New Password
-            </label>
-            <input
-              type="password"
-              required
-              minLength={8}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full border border-stone-300 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-[#8C4B31]/30 bg-[#FAF7F2] text-stone-900"
-              placeholder="••••••••"
-            />
-          </div>
-
-          <div>
-            <label className="block font-bold text-stone-700 uppercase tracking-wider mb-1">
-              Confirm New Password
-            </label>
-            <input
-              type="password"
-              required
-              minLength={8}
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              className="w-full border border-stone-300 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-[#8C4B31]/30 bg-[#FAF7F2] text-stone-900"
-              placeholder="••••••••"
-            />
-          </div>
-
-          <button
-            type="submit"
-            disabled={isLoading}
-            className="w-full bg-[#1E3B2E] hover:bg-[#8C4B31] text-white py-3.5 mt-2 rounded-full font-bold tracking-wider uppercase transition-all shadow-md flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
-          >
-            {isLoading ? (
-              <span>Updating Password...</span>
-            ) : (
-              <>
-                <span>Save New Password</span>
-                <ArrowRight size={15} />
-              </>
-            )}
-          </button>
-        </form>
-
-        <div className="mt-6 pt-4 border-t border-stone-100 text-center">
-          <Link
-            href="/login"
-            className="text-xs text-stone-500 hover:text-stone-900 font-semibold"
-          >
-            Return to Sign In
-          </Link>
-        </div>
+  return <div className="min-h-svh flex items-center justify-center bg-[#F9F6F0] px-4 py-12">
+    <section className="w-full max-w-md rounded-3xl border border-stone-200 bg-white p-7 shadow-lg sm:p-10">
+      <div className="mb-6 text-center">
+        <div className="mb-5"><BrandSignature /></div>
+        <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-[#765034]"><LockKeyhole size={14} /> Account recovery</div>
+        <h1 className="mt-2 font-serif text-3xl font-bold text-[#1E3B2E]">{finished ? "Password updated" : "Set New Password"}</h1>
       </div>
-    </div>
-  );
+      {finished ? <p role="status" className="flex items-start gap-2 rounded-xl bg-emerald-50 p-4 text-sm text-emerald-900"><CheckCircle2 size={19} className="shrink-0" />Your password is ready. Sign in with your email and new password.</p>
+        : !hasLink ? <div className="space-y-4 text-center">
+          <p className="text-sm leading-relaxed text-stone-600">Open the latest link from your reset email. If the link has expired or was already used, request a new one.</p>
+          <Link className="btn-primary w-full" href="/forgot-password">Request a new link</Link>
+        </div> : <form onSubmit={save} className="space-y-4">
+          <p className="text-sm text-stone-600">Choose a new password of 8–128 characters for the account that received the email.</p>
+          <label className="block text-sm font-semibold">New password
+            <input type="password" autoComplete="new-password" required minLength={8} maxLength={128} value={password} onChange={e => setPassword(e.target.value)} className="mt-1 w-full rounded-xl border border-stone-300 bg-stone-50 p-3" />
+          </label>
+          <label className="block text-sm font-semibold">Confirm new password
+            <input type="password" autoComplete="new-password" required minLength={8} maxLength={128} value={confirm} onChange={e => setConfirm(e.target.value)} className="mt-1 w-full rounded-xl border border-stone-300 bg-stone-50 p-3" />
+          </label>
+          {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+          <button type="submit" disabled={pending} className="btn-primary w-full disabled:opacity-60">{pending ? "Saving…" : "Save new password"}</button>
+        </form>}
+      <div className="mt-6 border-t border-stone-200 pt-4 text-center"><Link href="/login?flow=recovery" className="text-sm font-semibold text-[#1E3B2E] underline underline-offset-4">Sign in</Link></div>
+    </section>
+  </div>;
+}
+
+export default function ResetPasswordPage() {
+  return <Suspense fallback={<p className="p-8 text-center" role="status">Opening recovery link…</p>}><ResetForm /></Suspense>;
 }

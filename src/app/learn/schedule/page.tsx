@@ -60,6 +60,7 @@ export default function SchedulePage() {
   const router = useRouter();
   const [sessionsList, setSessionsList] = useState<ClassSessionItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [scheduleError,setScheduleError] = useState("");
   const [filterType, setFilterType] = useState<"all" | "in_person" | "live">("all");
   const [selectedSession, setSelectedSession] = useState<ClassSessionItem | null>(null);
 
@@ -74,8 +75,19 @@ export default function SchedulePage() {
   const [copied, setCopied] = useState(false);
   const [activeBanks, setActiveBanks] = useState<BankAccount[]>([]);
 
-  // Load User, Classes, and Banks
+  const loadSchedule = async () => {
+    setLoading(true); setScheduleError("");
+    try {
+      const res = await fetch("/api/classes?upcoming=true",{cache:"no-store"});
+      const data = await res.json();
+      if (!res.ok || !Array.isArray(data.classes)) throw new Error("The schedule is temporarily unavailable.");
+      setSessionsList(data.classes);
+    } catch { setScheduleError("The workshop schedule could not be loaded."); }
+    finally { setLoading(false); }
+  };
+
   useEffect(() => {
+    void loadSchedule();
     async function loadInitialData() {
       const supabase = createClient();
 
@@ -126,19 +138,6 @@ export default function SchedulePage() {
         console.warn("Bank fetch error:", err);
       }
 
-      // 3. Fetch Classes from API
-      try {
-        setLoading(true);
-        const res = await fetch("/api/classes?upcoming=true");
-        const resData = await res.json();
-        if (res.ok && resData.classes) {
-          setSessionsList(resData.classes);
-        }
-      } catch (err) {
-        console.error("Classes fetch error:", err);
-      } finally {
-        setLoading(false);
-      }
     }
 
     loadInitialData();
@@ -233,11 +232,7 @@ export default function SchedulePage() {
       setBookingSuccess(true);
 
       // Refresh list to update spotsLeft
-      const refreshRes = await fetch("/api/classes?upcoming=true");
-      const refreshData = await refreshRes.json();
-      if (refreshRes.ok && refreshData.classes) {
-        setSessionsList(refreshData.classes);
-      }
+      void loadSchedule();
     } catch (err: any) {
       console.error("Enrollment error:", err);
       setErrorMessage(err.message || "An unexpected error occurred during registration.");
@@ -288,7 +283,7 @@ export default function SchedulePage() {
               <Sparkles size={24} className="animate-spin text-[#8C4B31] mx-auto mb-2" />
               <p className="text-xs font-semibold text-stone-700">Loading live workshop schedule...</p>
             </div>
-          ) : filteredSessions.length === 0 ? (
+          ) : scheduleError ? <p role="alert" className="app-card text-sm">{scheduleError} <button onClick={loadSchedule} className="underline">Retry</button></p> : filteredSessions.length === 0 ? (
             <div className="bg-white p-8 rounded-2xl border border-stone-200 text-center">
               <CalendarIcon size={28} className="text-stone-400 mx-auto mb-2" />
               <h3 className="font-serif text-lg font-bold text-stone-800">No sessions scheduled</h3>
@@ -414,7 +409,7 @@ export default function SchedulePage() {
                 <Sparkles size={28} className="animate-spin text-[#8C4B31] mx-auto mb-3" />
                 <p className="text-sm font-semibold text-stone-700">Loading live workshop schedule from database...</p>
               </div>
-            ) : filteredSessions.length === 0 ? (
+            ) : scheduleError ? <p role="alert" className="app-card text-sm">{scheduleError} <button onClick={loadSchedule} className="underline">Retry</button></p> : filteredSessions.length === 0 ? (
               <div className="bg-white p-12 rounded-3xl border border-stone-200 text-center">
                 <CalendarIcon size={32} className="text-stone-400 mx-auto mb-3" />
                 <h3 className="font-serif text-xl font-bold text-stone-800">No sessions currently scheduled</h3>
@@ -591,7 +586,7 @@ export default function SchedulePage() {
 
                 <div className="flex flex-col sm:flex-row gap-3">
                   <Link
-                    href="/dashboard?tab=classes"
+                    href="/dashboard/classes"
                     className="flex-1 btn-primary py-3.5 text-xs font-bold text-center"
                   >
                     View My Registrations

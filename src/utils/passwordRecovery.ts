@@ -1,0 +1,126 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import type { PoolClient } from "pg";
+import { pool } from "@/utils/db";
+
+export class RecoveryError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
+const invalidLink = () => new RecoveryError("This reset link is invalid, expired, or already used. Please request a new one.", 401);
+const digest = (value: string) => createHash("sha256").update(value).digest("base64url");
+
+function resetUrl(id: string) {
+  const vercelHost = process.env.VERCEL_ENV === "production"
+    ? process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL : process.env.VERCEL_URL;
+  const origin = process.env.NEXT_PUBLIC_SITE_URL?.trim() || (vercelHost && `https://${vercelHost}`) ||
+    (process.env.NODE_ENV === "development" && "http://localhost:3000");
+  if (!origin) throw new RecoveryError("Set NEXT_PUBLIC_SITE_URL to the storefront origin before sending reset emails.", 503);
+  const site = new URL(origin);
+  if (site.protocol !== "https:" && !(site.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(site.hostname))) {
+    throw new Error("Configure a trusted HTTPS NEXT_PUBLIC_SITE_URL for recovery.");
+  }
+  const url = new URL("/reset-password", site.origin);
+  url.searchParams.set("flow", id);
+  return url.toString();
+}
+
+// Call Supabase Auth with explicit credentials only. In particular, never load
+// an SSR/client session, set a browser cookie, or use the admin's access token.
+async function authRequest(path: string, body: Record<string, string>, accessToken?: string) {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !key) throw new Error("Missing Supabase Auth configuration");
+  return fetch(`${url.replace(/\/$/, "")}/auth/v1/${path}`, {
+    method: accessToken ? "PUT" : "POST",
+    headers: { apikey: key, Authorization: `Bearer ${accessToken || key}`, "Content-Type": "application/json", "X-Supabase-Api-Version": "2024-01-01" },
+    body: JSON.stringify(body), cache: "no-store", redirect: "error", signal: AbortSignal.timeout(10000),
+  });
+}
+
+async function transaction<T>(work: (db: PoolClient) => Promise<T>) {
+  const db = await pool.connect();
+  try {
+    await db.query("BEGIN");
+    const result = await work(db);
+    await db.query("COMMIT");
+    return result;
+  } catch (error) {
+    await db.query("ROLLBACK");
+    throw error;
+  } finally { db.release(); }
+}
+
+export type ResetTarget = { requestId: string } | { userId: string };
+
+export function sendRecoveryEmail(target: ResetTarget, adminId: string) {
+  return transaction(async (db) => {
+    const queued = "requestId" in target;
+    const { rows: [account] } = await db.query<{ id: string; email: string }>(`
+      SELECT p.id, lower(a.email) AS email FROM public.profiles p JOIN auth.users a ON a.id = p.id
+      ${queued ? "JOIN public.password_reset_requests r ON r.user_id = p.id" : ""}
+      WHERE p.is_active AND ${queued ? "r.id = $1 AND r.status = 'pending' AND lower(r.email) = lower(a.email) FOR UPDATE OF r" : "p.id = $1 AND lower(a.email) = lower(p.email)"}`,
+      [queued ? target.requestId : target.userId]);
+    if (!account) throw new RecoveryError("The account or pending request is no longer eligible for this email. Refresh the list.", 409);
+
+    const flow = randomUUID();
+    const verifier = randomBytes(32).toString("base64url");
+    const redirectTo = resetUrl(flow);
+    // Lock the queue before the exchange row for both entry points. This only
+    // becomes visible if the provider accepts the email and the transaction commits.
+    await db.query(`UPDATE public.password_reset_requests SET status = 'sent', handled_at = now(), handled_by = $1
+      WHERE user_id = $2 AND lower(email) = $3 AND status = 'pending'${queued ? " AND id = $4" : ""}`,
+      queued ? [adminId, account.id, account.email, target.requestId] : [adminId, account.id, account.email]);
+    await db.query("DELETE FROM private.password_recovery_flows WHERE expires_at <= now()");
+    await db.query(`INSERT INTO private.password_recovery_flows (id, user_id, email, verifier, expires_at)
+      VALUES ($1, $2, $3, $4, now() + interval '1 hour') ON CONFLICT (user_id) DO UPDATE SET
+      id = excluded.id, email = excluded.email, verifier = excluded.verifier, expires_at = excluded.expires_at,
+      code_digest = NULL, retry_token = NULL`, [flow, account.id, account.email, verifier]);
+
+    const sent = await authRequest(`recover?redirect_to=${encodeURIComponent(redirectTo)}`, {
+      email: account.email, code_challenge: digest(verifier), code_challenge_method: "s256",
+    });
+    if (!sent.ok) throw new RecoveryError(sent.status === 429 ? "The mail provider is rate limiting requests. Please wait and retry." : "The mail provider could not send the reset email. Please retry.", sent.status === 429 ? 429 : 502);
+
+    return account;
+  });
+}
+
+export async function completeRecovery(flow: string, code: string, password: string) {
+  const result = await transaction(async (db) => {
+    const { rows: [row] } = await db.query(`SELECT f.* FROM private.password_recovery_flows f
+      JOIN public.profiles p ON p.id = f.user_id JOIN auth.users a ON a.id = p.id
+      WHERE f.id = $1 AND f.expires_at > now() AND p.is_active AND lower(a.email) = f.email
+      FOR UPDATE OF f`, [flow]);
+    if (!row) throw invalidLink();
+
+    const codeDigest = digest(code);
+    let token: string;
+    if (row.verifier) {
+      const exchange = await authRequest("token?grant_type=pkce", { auth_code: code, code_verifier: row.verifier });
+      if (exchange.status >= 500) throw new RecoveryError("The recovery service is unavailable. Please try again.", 503);
+      if (!exchange.ok) throw invalidLink();
+      const session = await exchange.json();
+      if (!session.access_token || session.user?.id !== row.user_id || session.user.email?.toLowerCase() !== row.email) throw invalidLink();
+      token = session.access_token;
+      // The provider consumes the code on exchange. Let the same link retry a
+      // rejected password for five minutes, without returning a session to the browser.
+      await db.query(`UPDATE private.password_recovery_flows SET verifier = NULL, code_digest = $2, retry_token = $3,
+        expires_at = least(expires_at, now() + interval '5 minutes') WHERE id = $1`, [flow, codeDigest, token]);
+    } else {
+      if (row.code_digest !== codeDigest) throw invalidLink();
+      token = row.retry_token;
+    }
+
+    const updated = await authRequest("user", { password }, token).catch(() => null);
+    if (!updated || updated.status >= 500) return new RecoveryError("Could not confirm the password update. Try again shortly.", 503);
+    if (updated.status === 401 || updated.status === 403) return invalidLink();
+    if (!updated.ok) {
+      const reason = await updated.json().catch(() => ({}));
+      return new RecoveryError(reason.code === "same_password" ? "Choose a password different from your current one." : "That password was not accepted. Try a stronger password.", 422);
+    }
+    await db.query("DELETE FROM private.password_recovery_flows WHERE id = $1", [flow]);
+    return row.user_id as string;
+  });
+  if (result instanceof RecoveryError) throw result;
+  return result;
+}

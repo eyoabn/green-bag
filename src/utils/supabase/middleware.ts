@@ -25,11 +25,23 @@ export async function updateSession(request: NextRequest) {
   const sanitizedIncomingHeaders = new Headers(request.headers)
   stripProxyUserHeaders(sanitizedIncomingHeaders)
 
-  let supabaseResponse = NextResponse.next({
+  const supabaseResponse = NextResponse.next({
     request: { headers: sanitizedIncomingHeaders },
   })
+  const authResponseHeaders = new Headers()
+  const withSession = (response: NextResponse) => {
+    supabaseResponse.cookies.getAll().forEach(c => response.cookies.set(c.name,c.value,c))
+    authResponseHeaders.forEach((value,key) => response.headers.set(key,value))
+    return response
+  }
 
   const pathname = request.nextUrl.pathname
+  // Recovery establishes its own identity; an unrelated cookie must not
+  // refresh a session, personalize the screen, or redirect to the admin portal.
+  if (['/forgot-password', '/reset-password', '/api/auth/forgot-password', '/api/auth/reset-password'].includes(pathname) ||
+      (pathname === '/login' && request.nextUrl.searchParams.get('flow') === 'recovery')) {
+    return supabaseResponse
+  }
   const hasSupabaseSessionCookie = request.cookies
     .getAll()
     .some((cookie) => cookie.name.startsWith('sb-'))
@@ -59,11 +71,11 @@ export async function updateSession(request: NextRequest) {
           getAll() {
             return request.cookies.getAll()
           },
-          setAll(cookiesToSet) {
+          setAll(cookiesToSet, headers) {
             cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value))
-            supabaseResponse = NextResponse.next({
-              request: { headers: sanitizedIncomingHeaders },
-            })
+            // Both the current handler and the browser need the rotated credentials.
+            sanitizedIncomingHeaders.set('cookie', request.cookies.toString())
+            Object.entries(headers).forEach(([key,value]) => authResponseHeaders.set(key,value))
             cookiesToSet.forEach(({ name, value, options }) =>
               supabaseResponse.cookies.set(name, value, options)
             )
@@ -88,23 +100,26 @@ export async function updateSession(request: NextRequest) {
         .maybeSingle()
 
       if (profileErr) {
-        isActive = false
+        // A database outage is not an account deactivation. Retain the session for retry.
+        if (pathname.startsWith('/api/') && !pathname.startsWith('/api/auth/')) {
+          return withSession(NextResponse.json({error:'Your account permissions are temporarily unavailable. Please retry.'},{status:503,headers:{'Retry-After':'5','Cache-Control':'private, no-store'}}))
+        }
+        if (['/admin','/teacher','/dashboard','/profile'].some(p=>pathname===p || pathname.startsWith(`${p}/`))) {
+          return withSession(new NextResponse('Could not verify your account permissions. Refresh to try again.',{status:503,headers:{'Retry-After':'5','Cache-Control':'private, no-store'}}))
+        }
+        return withSession(NextResponse.next({request:{headers:sanitizedIncomingHeaders}}))
       } else if (profile) {
         role = profile.role || 'customer'
         isActive = profile.is_active ?? true
         fullName = profile.full_name || (user.user_metadata?.full_name as string) || 'Valued User'
         phone = profile.phone || (user.user_metadata?.phone as string) || ''
         avatarUrl = profile.avatar_url || ''
-      }
+      } else { isActive = false }
     }
 
     // Helper to preserve refreshed auth session cookies across redirects
     const makeRedirect = (url: URL | string, status = 307) => {
-      const redirectRes = NextResponse.redirect(url, status)
-      supabaseResponse.cookies.getAll().forEach((c) => {
-        redirectRes.cookies.set(c.name, c.value, c)
-      })
-      return redirectRes
+      return withSession(NextResponse.redirect(url,status))
     }
 
     // Forward authenticated user identity headers downstream only if INTERNAL_PROXY_SECRET is configured
@@ -208,10 +223,7 @@ export async function updateSession(request: NextRequest) {
         headers: requestHeaders,
       },
     })
-    supabaseResponse.cookies.getAll().forEach((c) => {
-      finalResponse.cookies.set(c.name, c.value, c)
-    })
-    return finalResponse
+    return withSession(finalResponse)
   } catch (_error) {
     const pathname = request.nextUrl.pathname
     if (

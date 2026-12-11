@@ -6,6 +6,8 @@ Welcome to the Ethiopia Arenguade Paper Product platform operations guide. This 
 
 ## Part 1: Customer Guide
 
+**Forgot your password?** Select **Forgot password?** on the sign-in screen and enter your registered email. After approval, open the latest message in that inbox, set your new password, then choose **Sign in**. If a link has expired or has already been used, the reset screen lets you request another.
+
 ### 1. Order Custom Paper Bags or Packaging
 1. Open the **Shop** tab from the bottom navigation bar (or top menu).
 2. Tap on your desired bag type (e.g. *Kraft Carry Bags* or *Takeout Sacks*).

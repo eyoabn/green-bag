@@ -93,7 +93,7 @@ function CustomerDesignsContent() {
   const focusedDesignId = searchParams?.get("id") || null;
 
   const [designs, setDesigns] = useState<DesignItem[]>([]);
-  useDesignUpdates<DesignItem>(setDesigns,focusedDesignId);
+  useDesignUpdates<DesignItem>(setDesigns,focusedDesignId,true);
   const [bankAccounts, setBankAccounts] = useState<BankAccount[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -135,7 +135,7 @@ function CustomerDesignsContent() {
     setErrorMsg(null);
     try {
       const [designsRes, banksRes] = await Promise.all([
-        fetch(`/api/designs?focus=${encodeURIComponent(focusedDesignId || "")}`, { cache: "no-store" }),
+        fetch(`/api/designs?scope=mine&focus=${encodeURIComponent(focusedDesignId || "")}`, { cache: "no-store" }),
         fetch("/api/bank-accounts", { cache: "no-store" }).catch(() => null),
       ]);
 

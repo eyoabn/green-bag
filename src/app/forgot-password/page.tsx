@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { BrandSignature } from "@/components/BrandMark";
 import { ArrowRight, Sparkles, CheckCircle2, AlertCircle, ArrowLeft } from "lucide-react";
 
 export default function ForgotPasswordPage() {
@@ -26,7 +27,7 @@ export default function ForgotPasswordPage() {
 
     try {
       const res = await fetch("/api/auth/forgot-password", {
-        method: "POST",
+        method: "POST", credentials: "omit",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: trimmedEmail }),
       });
@@ -41,8 +42,8 @@ export default function ForgotPasswordPage() {
       } else {
         setErrorMessage(data?.error || "Unable to request password reset. Please try again.");
       }
-    } catch (err: any) {
-      setErrorMessage(err?.message || "Network error. Please verify your connection.");
+    } catch {
+      setErrorMessage("Could not reach the recovery service. Please try again.");
     } finally {
       setIsLoading(false);
     }
@@ -55,6 +56,7 @@ export default function ForgotPasswordPage() {
         <div className="absolute top-0 right-0 w-36 h-36 bg-[#8C4B31]/5 rounded-bl-full pointer-events-none" />
 
         <div className="text-center mb-8">
+          <div className="mb-5"><BrandSignature /></div>
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#8C4B31]/10 text-[#8C4B31] text-xs font-bold uppercase tracking-wider mb-2">
             <Sparkles size={13} />
             <span>Account Security</span>
@@ -68,24 +70,25 @@ export default function ForgotPasswordPage() {
         {errorMessage && (
           <div className="mb-5 p-3.5 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
             <AlertCircle size={16} className="shrink-0" />
-            <span className="font-medium">{errorMessage}</span>
+            <span role="alert" className="font-medium">{errorMessage}</span>
           </div>
         )}
 
         {successMessage && (
           <div className="mb-5 p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-start gap-2 font-medium">
             <CheckCircle2 size={16} className="shrink-0 text-emerald-600 mt-0.5" />
-            <span>{successMessage}</span>
+            <span role="status">{successMessage}</span>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4 text-xs">
+        {!successMessage && <form onSubmit={handleSubmit} className="flex flex-col gap-4 text-xs">
           <div>
-            <label className="block font-bold text-stone-700 uppercase tracking-wider mb-1">
+            <label htmlFor="recovery-email" className="block font-bold text-stone-700 uppercase tracking-wider mb-1">
               Registered Email Address
             </label>
             <input
               type="email"
+              id="recovery-email" autoComplete="email" maxLength={254}
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -100,19 +103,19 @@ export default function ForgotPasswordPage() {
             className="w-full bg-[#1E3B2E] hover:bg-[#8C4B31] text-white py-3.5 mt-2 rounded-full font-bold tracking-wider uppercase transition-all shadow-md flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
           >
             {isLoading ? (
-              <span>Dispatching Instructions...</span>
+              <span>Submitting request…</span>
             ) : (
               <>
-                <span>Send Reset Link</span>
+                <span>Request reset link</span>
                 <ArrowRight size={15} />
               </>
             )}
           </button>
-        </form>
+        </form>}
 
         <div className="mt-6 pt-4 border-t border-stone-100 text-center">
           <Link
-            href="/login"
+            href="/login?flow=recovery"
             className="inline-flex items-center gap-1.5 text-xs text-stone-500 hover:text-stone-900 font-semibold"
           >
             <ArrowLeft size={14} />

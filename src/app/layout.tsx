@@ -1,13 +1,11 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { Inter, Playfair_Display } from "next/font/google";
-import Navbar from "@/components/Navbar";
-import Footer from "@/components/Footer";
+import SiteFrame from "@/components/SiteFrame";
+import { BRAND_ART } from "@/config/brand";
 import { LanguageProvider } from "@/context/LanguageContext";
 import { CurrencyProvider } from "@/components/CurrencyContext";
 import { CartProvider } from "@/context/CartContext";
-import CartDrawer from "@/components/CartDrawer";
-import PublicMobileNav from "@/components/PublicMobileNav";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -47,13 +45,14 @@ export const metadata: Metadata = {
     locale: "en_ET",
     images: [
       {
-        url: "/images/arenguade-banner.jpg",
-        width: 1024,
-        height: 572,
-        alt: "Arenguade Artisanal Kraft Packaging & Craft Academy",
+        url: BRAND_ART.share,
+        width: 1200,
+        height: 630,
+        alt: BRAND_ART.bannerAlt,
       },
     ],
   },
+  twitter: { card: "summary_large_image", images: [{ url: BRAND_ART.share, alt: BRAND_ART.bannerAlt }] },
 };
 
 export default function RootLayout({
@@ -70,11 +69,7 @@ export default function RootLayout({
         <LanguageProvider>
           <CurrencyProvider>
             <CartProvider>
-              <Navbar />
-              <CartDrawer />
-              <PublicMobileNav />
-              <main className="flex-1 w-full max-w-full min-w-0 overflow-x-hidden">{children}</main>
-              <Footer />
+              <SiteFrame>{children}</SiteFrame>
             </CartProvider>
           </CurrencyProvider>
         </LanguageProvider>

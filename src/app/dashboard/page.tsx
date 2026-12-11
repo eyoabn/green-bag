@@ -21,7 +21,8 @@ import {
   Check,
   X
 } from "lucide-react";
-import { createClient } from "@/utils/supabase/client";
+import { useDeskClock, useDeskResource } from "@/components/useDeskResource";
+import { canJoinClass, isAdmissionConfirmed } from "@/utils/classAdmission";
 import { uploadFileSafely } from "@/utils/fileUpload";
 
 interface OrderItem {
@@ -77,14 +78,18 @@ interface DesignItem {
 function CustomerDashboardContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const now = useDeskClock();
   const urlTab = searchParams.get("tab") as "orders" | "classes" | "designs" | "profile" | null;
   const [activeTab, setActiveTab] = useState<"orders" | "classes" | "designs" | "profile">(urlTab || "orders");
 
   const [currentUser, setCurrentUser] = useState<any>(null);
-  const [orders, setOrders] = useState<OrderItem[]>([]);
-  const [enrollments, setEnrollments] = useState<EnrollmentItem[]>([]);
-  const [designs, setDesigns] = useState<DesignItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const orderData = useDeskResource<OrderItem[]>("/api/orders?scope=mine","orders");
+  const classData = useDeskResource<EnrollmentItem[]>("/api/enrollments?scope=mine","enrollments");
+  const designData = useDeskResource<DesignItem[]>("/api/designs?scope=mine","designs");
+  const orders = orderData.data || [], enrollments = classData.data || [], designs = designData.data || [];
+  const activeData = activeTab === "orders" ? orderData : activeTab === "classes" ? classData : activeTab === "designs" ? designData : null;
+  const loading = !!activeData?.loading;
+  const [profileError,setProfileError] = useState("");
 
   // Profile edit state
   const [fullName, setFullName] = useState("");
@@ -97,61 +102,28 @@ function CustomerDashboardContent() {
   // Design quotation action
   const [designActionId, setDesignActionId] = useState<string | null>(null);
 
-  const loadAllData = async () => {
-    setLoading(true);
-    const supabase = createClient();
-
+  const loadProfile = async () => {
     try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) {
-        router.push("/login?returnTo=/dashboard");
-        return;
-      }
-
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select("*")
-        .eq("id", user.id)
-        .maybeSingle();
-
-      const combinedUser = { ...user, ...profile };
+      const res=await fetch("/api/profile",{cache:"no-store"});
+      if (res.status===401) { router.replace("/login?returnTo=/dashboard"); return; }
+      const {profile}=await res.json();
+      if (!res.ok || !profile) throw new Error("Could not load your profile.");
+      const combinedUser={...profile,full_name:profile.fullName,avatar_url:profile.avatarUrl};
+      setProfileError("");
       setCurrentUser(combinedUser);
       setFullName(combinedUser.full_name || "");
       setPhone(combinedUser.phone || "");
       setAvatarUrl(combinedUser.avatar_url || "");
 
-      // 1. Fetch own orders
-      const ordersRes = await fetch("/api/orders");
-      const ordersData = await ordersRes.json();
-      if (ordersRes.ok && ordersData.orders) {
-        setOrders(ordersData.orders);
-      }
-
-      // 2. Fetch own enrollments
-      const enrRes = await fetch("/api/enrollments");
-      const enrData = await enrRes.json();
-      if (enrRes.ok && enrData.enrollments) {
-        setEnrollments(enrData.enrollments);
-      }
-
-      // 3. Fetch own custom designs
-      const desRes = await fetch("/api/designs");
-      const desData = await desRes.json();
-      if (desRes.ok && desData.designs) {
-        setDesigns(desData.designs);
-      }
-    } catch (err: any) {
-      console.error("Dashboard data load error:", err);
-    } finally {
-      setLoading(false);
-    }
+    } catch { setProfileError("Your profile could not be loaded."); }
   };
+
+  useEffect(() => { void loadProfile(); }, []);
 
   useEffect(() => {
     if (urlTab) {
       setActiveTab(urlTab);
     }
-    loadAllData();
   }, [urlTab]);
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -230,10 +202,8 @@ function CustomerDashboardContent() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to respond to quotation.");
 
-      setDesigns((prev) =>
-        prev.map((d) => (d.id === designId ? { ...d, status: action === "accept" ? "accepted" : "declined" } : d))
-      );
-      alert(action === "accept" ? "Quotation accepted! Plant management will schedule factory production." : "Quotation declined.");
+      await designData.refresh();
+      alert(action === "accept" ? "Quotation accepted. Open the design for payment instructions." : "Quotation declined.");
     } catch (err: any) {
       alert(err.message || "Failed to respond to quotation.");
     } finally {
@@ -244,14 +214,17 @@ function CustomerDashboardContent() {
   const getOrderStatusBadge = (status: string) => {
     switch (status) {
       case "pending":
+      case "pending_verification":
         return <span className="bg-amber-100 text-amber-800 px-3 py-1 rounded-full text-[10px] font-bold uppercase">Pending Verification</span>;
       case "payment_uploaded":
         return <span className="bg-blue-100 text-blue-800 px-3 py-1 rounded-full text-[10px] font-bold uppercase">Proof Uploaded</span>;
       case "verified":
+      case "approved":
         return <span className="bg-emerald-100 text-emerald-800 px-3 py-1 rounded-full text-[10px] font-bold uppercase">Payment Verified</span>;
       case "in_production":
         return <span className="bg-indigo-100 text-indigo-800 px-3 py-1 rounded-full text-[10px] font-bold uppercase">In Production</span>;
       case "ready":
+        return <span className="bg-cyan-100 text-cyan-800 px-3 py-1 rounded-full text-[10px] font-bold uppercase">Ready for delivery</span>;
       case "shipped":
         return <span className="bg-cyan-100 text-cyan-800 px-3 py-1 rounded-full text-[10px] font-bold uppercase">Dispatched</span>;
       case "delivered":
@@ -305,7 +278,7 @@ function CustomerDashboardContent() {
           (() => {
             const pendingOrders = orders.filter((o) => o.status === "pending" || o.status === "pending_payment" || (o.status === "rejected"));
             const pendingQuotes = designs.filter((d) => d.status === "quoted");
-            const readyClasses = enrollments.filter((e) => (e.status === "verified" || e.status === "approved") && e.class_sessions?.type === "live");
+            const readyClasses = enrollments.filter(e => canJoinClass(e.status,e.class_sessions,now));
 
             const hasAttentionItems = pendingOrders.length > 0 || pendingQuotes.length > 0 || readyClasses.length > 0;
             if (!hasAttentionItems) return null;
@@ -365,7 +338,7 @@ function CustomerDashboardContent() {
                         </p>
                       </div>
                       <Link
-                        href={`/learn/live/${c.class_sessions?.id}`}
+                        href={`/dashboard/live/${c.class_sessions?.id}`}
                         className="btn-primary py-2.5 px-4 text-xs font-bold shrink-0 flex items-center gap-1"
                       >
                         <Video size={13} />
@@ -407,12 +380,13 @@ function CustomerDashboardContent() {
         </div>
 
         {/* Content Tabs */}
+        {profileError && <p role="alert" className="app-card">{profileError} <button onClick={loadProfile} className="underline">Retry profile</button></p>}
         {loading ? (
           <div className="bg-white p-12 rounded-3xl border border-stone-200 text-center">
             <Sparkles size={28} className="animate-spin text-[#1E3B2E] mx-auto mb-3" />
             <p className="text-xs font-semibold text-stone-700">Loading your account workspace...</p>
           </div>
-        ) : (
+        ) : activeData?.error ? <div role="alert" className="app-card">{activeData.error} <button onClick={activeData.refresh} className="underline">Retry</button></div> : (
           <div>
             
             {/* Tab 1: Orders */}
@@ -513,7 +487,9 @@ function CustomerDashboardContent() {
                   enrollments.map((enr) => {
                     const session = enr.class_sessions;
                     const isLive = session?.type === "live";
-                    const isConfirmed = enr.status === "confirmed" || enr.status === "attended";
+                    const isConfirmed = isAdmissionConfirmed(enr.status) && session?.status !== "cancelled";
+                    const pending = enr.status === "pending_verification";
+                    const admission = session?.status === "cancelled" || enr.status === "cancelled" ? "Cancelled" : isConfirmed ? "Admission confirmed" : pending ? "Awaiting payment review" : "Receipt rejected";
                     return (
                       <div
                         key={enr.id}
@@ -532,11 +508,11 @@ function CustomerDashboardContent() {
                             <span className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${
                               isConfirmed
                                 ? "bg-emerald-100 text-emerald-800 font-bold"
-                                : enr.status === "pending"
+                                : pending
                                 ? "bg-amber-100 text-amber-800"
                                 : "bg-red-100 text-red-800"
                             }`}>
-                              {enr.status === "confirmed" ? "Admission Confirmed" : enr.status}
+                              {admission}
                             </span>
                           </div>
 
@@ -559,7 +535,7 @@ function CustomerDashboardContent() {
                         </div>
 
                         <div className="flex items-center gap-3 shrink-0">
-                          {isLive && isConfirmed ? (
+                          {canJoinClass(enr.status,session,now) ? (
                             <Link
                               href={`/dashboard/live/${session?.id}`}
                               className="px-6 py-2.5 rounded-full bg-[#1E3B2E] hover:bg-[#8C4B31] text-white text-xs font-bold transition-colors flex items-center gap-2 shadow-sm"
@@ -568,9 +544,7 @@ function CustomerDashboardContent() {
                               <span>Join Live Stream</span>
                             </Link>
                           ) : (
-                            <span className="text-xs text-stone-500 font-medium italic">
-                              {enr.status === "pending" ? "Awaiting Payment Verification" : "Admission Confirmed"}
-                            </span>
+                            <Link href="/dashboard/classes" className="text-xs font-semibold text-[#1e3b2e] underline">{enr.status === "rejected" ? "Review rejection & upload receipt" : "View registration"}</Link>
                           )}
                         </div>
                       </div>

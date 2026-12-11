@@ -19,7 +19,7 @@ export async function GET(request: NextRequest) {
     let query = sb.from("orders").select(`id,order_number,buyer_id,status,total_price,delivery_address,phone,notes,bank_account_id,payment_reference,payment_proof_path,rejection_reason,verified_by,verified_at,created_at,updated_at,
       bank_accounts(id,bank_name,account_name,account_number,instructions),profiles:buyer_id(id,full_name,email,phone),
       order_items(id,product_id,custom_design_id,quantity,unit_price_snapshot,products(id,name,images,category),designs:custom_design_id(id,title,specs_json,file_path))`, {count:"exact"});
-    if (user.role !== "admin") query = query.eq("buyer_id", user.id);
+    if (user.role !== "admin" || q.get("scope") === "mine") query = query.eq("buyer_id", user.id);
     const status = q.get("status");
     if (status && status !== "all") query = query.eq("status", status === "pending" ? "pending_verification" : status);
     const {data,error,count} = await query.order("created_at",{ascending:false}).range((page-1)*pageSize,page*pageSize-1);

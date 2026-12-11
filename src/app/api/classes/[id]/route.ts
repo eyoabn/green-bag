@@ -89,7 +89,7 @@ export async function GET(
     // Push role-based PII filtering down to SQL and compute active seat count cleanly
     const countRes = await pool.query(
       `SELECT COUNT(*) FILTER (
-         WHERE status IN ('approved', 'pending_verification', 'attended', 'confirmed')
+         WHERE status::text IN ('approved', 'pending_verification', 'confirmed')
        )::int AS active_count
        FROM public.enrollments
        WHERE session_id = $1`,
@@ -224,7 +224,7 @@ export async function PATCH(
         return NextResponse.json({ error: "Assigned teacher ID must be a valid UUID." }, { status: 400 });
       }
       const newTeacherRes = await pool.query(
-        "SELECT role FROM public.profiles WHERE id = $1 LIMIT 1",
+        "SELECT role FROM public.profiles WHERE id = $1 AND is_active LIMIT 1",
         [body.teacher_id]
       );
       const newTeacher = newTeacherRes.rows[0];

@@ -3,7 +3,8 @@ import { requireUser } from "@/utils/roles";
 import { createClient } from "@/utils/supabase/server";
 import { pool } from "@/utils/db";
 import { logAuditEvent } from "@/utils/audit";
-import { notifyAdmins, notifyUser } from "@/utils/notifications";
+import { notifyAdmins } from "@/utils/notifications";
+import { decideEnrollmentPayment, replaceEnrollmentReceipt } from "@/utils/enrollmentSettlement";
 import { isValidUUID, isValidStoragePathForUser } from "@/utils/validation";
 import { checkRateLimit } from "@/utils/rateLimit";
 
@@ -14,7 +15,9 @@ async function isProofPathReused(path: string, excludeEnrollmentId?: string): Pr
     UNION ALL
     SELECT 1 FROM public.orders WHERE payment_proof_path = $1
     UNION ALL
-    SELECT 1 FROM public.designs WHERE specs_json->>'payment_proof_url' = $1
+     SELECT 1 FROM public.designs WHERE specs_json->>'payment_proof_url' = $1
+     UNION ALL SELECT 1 FROM public.designs WHERE specs_json->'balance_receipt'->>'path' = $1
+     UNION ALL SELECT 1 FROM public.product_payments WHERE proof_path = $1
     LIMIT 1
     `,
     [path, excludeEnrollmentId || null]
@@ -56,7 +59,10 @@ export async function GET(request: NextRequest) {
       params.push(statusFilter);
     }
 
-    if (user.role === "admin") {
+    if (searchParams.get("scope") === "mine") {
+      conditions.push(`e.student_id = $${idx++}`); params.push(user.id);
+      if (sessionId) { conditions.push(`e.session_id = $${idx++}`); params.push(sessionId); }
+    } else if (user.role === "admin") {
       if (sessionId) {
         conditions.push(`e.session_id = $${idx++}`);
         params.push(sessionId);
@@ -97,7 +103,7 @@ export async function GET(request: NextRequest) {
         e.id, e.session_id, e.student_id, e.status, e.payment_proof_path,
         e.rejection_reason, e.verified_by, e.verified_at, e.attended,
         e.created_at, e.updated_at,
-        cs.id AS cs_id, cs.title AS cs_title, cs.type AS cs_type, cs.price AS cs_price,
+        cs.id AS cs_id, cs.title AS cs_title, cs.type AS cs_type, e.tuition_amount AS cs_price,
         cs.starts_at AS cs_starts_at, cs.ends_at AS cs_ends_at, cs.capacity AS cs_capacity,
         cs.teacher_id AS cs_teacher_id, cs.location AS cs_location, cs.status AS cs_status,
         p.id AS student_profile_id, p.full_name AS student_full_name,
@@ -190,6 +196,8 @@ export async function POST(request: NextRequest) {
       if (await isProofPathReused(cleanProofPath)) {
         return NextResponse.json({ error: "Invalid or already-claimed payment proof path." }, { status: 400 });
       }
+      const uploaded = await pool.query("SELECT 1 FROM storage.objects WHERE bucket_id='payment-proofs' AND name=$1",[cleanProofPath]);
+      if (!uploaded.rowCount) return NextResponse.json({error:"Please upload your receipt before submitting the booking."},{status:400});
     }
 
     const supabase = await createClient();
@@ -220,9 +228,9 @@ export async function POST(request: NextRequest) {
           { status: 400 }
         );
       }
-      if (msg.includes("session_cancelled")) {
+      if (msg.includes("session_cancelled") || msg.includes("session_not_open")) {
         return NextResponse.json(
-          { error: "Cannot register for a cancelled session." },
+          { error: "This class is no longer open for new registrations." },
           { status: 400 }
         );
       }
@@ -242,7 +250,7 @@ export async function POST(request: NextRequest) {
         `
         SELECT
           e.id, e.session_id, e.student_id, e.status, e.payment_proof_path,
-          cs.id AS cs_id, cs.title AS cs_title, cs.price AS cs_price,
+          cs.id AS cs_id, cs.title AS cs_title, e.tuition_amount AS cs_price,
           cs.starts_at AS cs_starts_at, cs.ends_at AS cs_ends_at
         FROM public.enrollments e
         LEFT JOIN public.class_sessions cs ON cs.id = e.session_id
@@ -307,6 +315,14 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: "A valid Enrollment ID is required." }, { status: 400 });
     }
 
+    const decision = action || status;
+    if (decision === "attendance" && typeof attended !== "boolean") return NextResponse.json({error:"Attendance must be true or false."},{status:400});
+    if (["approve", "approved", "reject", "rejected"].includes(decision)) {
+      const result = await decideEnrollmentPayment(enrollmentId, user, decision === "approve" || decision === "approved",
+        typeof rejectionReason === "string" ? rejectionReason.trim().slice(0,500) : "", body.expectedProofPath);
+      return NextResponse.json({ success: true, enrollment: result });
+    }
+
     const fetchRes = await pool.query(
       `
       SELECT
@@ -341,10 +357,6 @@ export async function PATCH(request: NextRequest) {
     if (user.role === "customer") {
       if (enrollment.student_id !== user.id) {
         return NextResponse.json({ error: "Forbidden: Not your enrollment." }, { status: 403 });
-      }
-
-      if (action === "approve") {
-        return NextResponse.json({ error: "Forbidden: Customers cannot approve enrollments." }, { status: 403 });
       }
 
       if (action === "cancel") {
@@ -387,34 +399,7 @@ export async function PATCH(request: NextRequest) {
         if (!cleanProofPath || !isValidStoragePathForUser(cleanProofPath, user.id, user.role)) {
           return NextResponse.json({ error: "A valid receipt file path is required." }, { status: 400 });
         }
-        if (await isProofPathReused(cleanProofPath, enrollmentId)) {
-          return NextResponse.json({ error: "Invalid or already-claimed payment receipt path." }, { status: 400 });
-        }
-
-        const updateRes = await pool.query(
-          `
-          UPDATE public.enrollments
-          SET payment_proof_path = $3,
-              status = 'pending_verification',
-              rejection_reason = NULL,
-              updated_at = NOW()
-          WHERE id = $1 AND student_id = $2 AND status IN ('pending_verification', 'rejected')
-          RETURNING *
-          `,
-          [enrollmentId, user.id, cleanProofPath]
-        );
-        if (updateRes.rowCount === 0) {
-          return NextResponse.json({ error: "Enrollment cannot be updated in its current state." }, { status: 409 });
-        }
-
-        const title = enrollment.class_sessions?.title || "Workshop";
-        await notifyAdmins({
-          title: "Re-uploaded Enrollment Receipt",
-          body: `${user.full_name} re-submitted payment receipt for "${title}".`,
-          link: "/admin/payments?tab=enrollments",
-        });
-
-        return NextResponse.json({ success: true, enrollment: updateRes.rows[0] });
+        return NextResponse.json({ success: true, enrollment: await replaceEnrollmentReceipt(enrollmentId, user.id, cleanProofPath) });
       }
 
       return NextResponse.json({ error: "Invalid action for student." }, { status: 400 });
@@ -423,8 +408,6 @@ export async function PATCH(request: NextRequest) {
     // 2. TEACHER ACTIONS (Mark Attendance & Accept Students)
     if (user.role === "teacher") {
       const teacherId = enrollment.class_sessions?.teacher_id;
-      const sessionTitle = enrollment.class_sessions?.title;
-      const sessionPrice = Number(enrollment.class_sessions?.price || 0);
 
       if (teacherId !== user.id) {
         return NextResponse.json(
@@ -433,59 +416,10 @@ export async function PATCH(request: NextRequest) {
         );
       }
 
-      if (action === "approve") {
-        if (enrollment.status !== "pending_verification") {
-          return NextResponse.json(
-            { error: "Only pending registrations can be approved." },
-            { status: 400 }
-          );
-        }
-        if (sessionPrice > 0 && !enrollment.payment_proof_path) {
-          return NextResponse.json(
-            { error: "Paid registrations require a payment proof before approval." },
-            { status: 400 }
-          );
-        }
-
-        const updateRes = await pool.query(
-          `
-          UPDATE public.enrollments
-          SET status = 'approved',
-              verified_by = $2,
-              verified_at = NOW(),
-              rejection_reason = NULL,
-              updated_at = NOW()
-          WHERE id = $1 AND status = 'pending_verification'
-          RETURNING *
-          `,
-          [enrollmentId, user.id]
-        );
-        if (updateRes.rowCount === 0) {
-          return NextResponse.json({ error: "Enrollment is no longer pending verification." }, { status: 409 });
-        }
-
-        await notifyUser({
-          userId: enrollment.student_id,
-          title: "Registration Approved by Instructor!",
-          body: `Your seat for "${sessionTitle || "Class Session"}" has been approved by your teacher. You are ready to join!`,
-          link: "/dashboard/classes",
-        });
-
-        await logAuditEvent({
-          actorId: user.id,
-          action: "ENROLLMENT_TEACHER_APPROVED",
-          entity: "enrollments",
-          entityId: enrollmentId,
-          metadata: { teacher_id: user.id, session_id: enrollment.session_id },
-        });
-
-        return NextResponse.json({ success: true, enrollment: updateRes.rows[0] });
-      }
-
       if (action === "attendance") {
-        if (enrollment.status === "cancelled" || enrollment.status === "rejected") {
+        if (!['approved','confirmed'].includes(enrollment.status)) {
           return NextResponse.json(
-            { error: "Cannot mark attendance for cancelled or rejected enrollments." },
+            { error: "Only confirmed students can be marked present." },
             { status: 400 }
           );
         }
@@ -493,11 +427,12 @@ export async function PATCH(request: NextRequest) {
           `
           UPDATE public.enrollments
           SET attended = $2, updated_at = NOW()
-          WHERE id = $1
+           WHERE id = $1 AND status::text IN ('approved','confirmed')
           RETURNING *
           `,
           [enrollmentId, Boolean(attended)]
         );
+        if (!updateRes.rowCount) return NextResponse.json({error:"Registration changed. Refresh the roster."},{status:409});
         return NextResponse.json({ success: true, enrollment: updateRes.rows[0] });
       }
 
@@ -514,40 +449,13 @@ export async function PATCH(request: NextRequest) {
       const auditMetadata: Record<string, any> = {};
       let paramIdx = 2;
 
-      if (action === "approve") {
-        setClauses.push(`status = 'approved'`);
-        setClauses.push(`verified_by = $${paramIdx++}`);
-        values.push(user.id);
-        setClauses.push(`verified_at = NOW()`);
-        setClauses.push(`rejection_reason = NULL`);
-        auditMetadata.status = "approved";
-      } else if (action === "reject") {
-        if (!rejectionReason || !String(rejectionReason).trim()) {
-          return NextResponse.json({ error: "Rejection reason is required." }, { status: 400 });
-        }
-        const reason = String(rejectionReason).trim().slice(0, 500);
-        setClauses.push(`status = 'rejected'`);
-        setClauses.push(`rejection_reason = $${paramIdx++}`);
-        values.push(reason);
-        setClauses.push(`verified_by = $${paramIdx++}`);
-        values.push(user.id);
-        setClauses.push(`verified_at = NOW()`);
-        auditMetadata.status = "rejected";
-        auditMetadata.rejection_reason = reason;
-      } else if (action === "attendance") {
+      if (action === "attendance") {
         setClauses.push(`attended = $${paramIdx++}`);
         values.push(Boolean(attended));
         auditMetadata.attended = Boolean(attended);
-      } else if (action === "cancel") {
+      } else if (decision === "cancel" || decision === "cancelled") {
         setClauses.push(`status = 'cancelled'`);
         auditMetadata.status = "cancelled";
-      } else if (status) {
-        if (!["pending_verification", "approved", "rejected", "cancelled"].includes(status)) {
-          return NextResponse.json({ error: "Invalid enrollment status." }, { status: 400 });
-        }
-        setClauses.push(`status = $${paramIdx++}`);
-        values.push(status);
-        auditMetadata.status = status;
       } else {
         return NextResponse.json({ error: "Invalid admin action." }, { status: 400 });
       }
@@ -556,23 +464,13 @@ export async function PATCH(request: NextRequest) {
         `
         UPDATE public.enrollments
         SET ${setClauses.join(", ")}
-        WHERE id = $1
+         WHERE id = $1 AND ${action === 'attendance' ? "status::text IN ('approved','confirmed')" : "status::text IN ('pending_verification','rejected')"}
         RETURNING *
         `,
         values
       );
 
-      if (action === "approve" || action === "reject") {
-        await notifyUser({
-          userId: enrollment.student_id,
-          title: `Class Registration ${action === "approve" ? "Approved" : "Rejected"}`,
-          body:
-            action === "approve"
-              ? `Your seat for "${enrollment.class_sessions?.title}" is confirmed! You can now join this session.`
-              : `Your registration payment was rejected: "${String(rejectionReason).trim()}". Please re-upload your receipt.`,
-          link: "/dashboard/classes",
-        });
-      }
+      if (!updateRes.rowCount) return NextResponse.json({error:"This action is unavailable for the current enrollment status."},{status:409});
 
       await logAuditEvent({
         actorId: user.id,

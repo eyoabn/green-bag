@@ -49,10 +49,11 @@ import {
   mergeStudioConfig,
   extractDesignPricing
 } from "@/utils/designPricing";
-import { BRAND_CONFIG } from "@/config/brand";
+import { BRAND_ART, BRAND_CONFIG, savedHeroArt } from "@/config/brand";
 
 const FACTORY_PRESET_IMAGES = [
-  { label: "Studio Kraft Bag (Default)", url: "/images/photo_3_2026-09-05_00-36-02.jpg" },
+  { label: "Workshop imprint (Default)", url: BRAND_ART.banner },
+  { label: "Studio Kraft Bag", url: "/images/photo_3_2026-09-05_00-36-02.jpg" },
   { label: "Luxury Boutique Tote", url: "/images/photo_6_2026-09-05_00-36-03.jpg" },
   { label: "Coffee Roaster Carrier", url: "/images/photo_13_2026-09-05_00-36-03.jpg" },
   { label: "Workshop Dieline", url: "/images/photo_1_2026-09-05_00-36-02.jpg" },
@@ -84,14 +85,14 @@ export default function AdminSettingsPage() {
   const [heroBadge, setHeroBadge] = useState("Addis Ababa • Artisanal Kraft Guild");
   const [heroHeadline, setHeroHeadline] = useState("Artisanal Kraft Packaging & Craft Academy");
   const [heroSubline, setHeroSubline] = useState("100% biodegradable kraft shopping bags, specialty coffee pouches, and luxury boutique carriers. Learn the trade in our Addis Ababa workshops or join live online masterclasses.");
-  const [heroImage, setHeroImage] = useState("/images/photo_3_2026-09-05_00-36-02.jpg");
+  const [heroImage, setHeroImage] = useState<string>(BRAND_ART.banner);
   const [heroCta1Text, setHeroCta1Text] = useState("Explore catalog");
   const [heroCta1Link, setHeroCta1Link] = useState("/products");
   const [heroCta2Text, setHeroCta2Text] = useState("Book workshop");
   const [heroCta2Link, setHeroCta2Link] = useState("/learn/schedule");
 
   // 2. Mobile-Specific UI/UX
-  const [mobileHeroImage, setMobileHeroImage] = useState("/images/photo_3_2026-09-05_00-36-02.jpg");
+  const [mobileHeroImage, setMobileHeroImage] = useState<string>(BRAND_ART.banner);
   const [mobileEyebrow, setMobileEyebrow] = useState("Packaging with provenance");
   const [mobileHeadline, setMobileHeadline] = useState("Made by hand. Built for your brand.");
   const [mobileSubline, setMobileSubline] = useState("Biodegradable paper packaging, shaped by Ethiopian craft and engineered for modern retail.");
@@ -169,13 +170,14 @@ export default function AdminSettingsPage() {
         if (content.hero_badge !== undefined && content.hero_badge !== null) setHeroBadge(content.hero_badge);
         if (content.hero_headline !== undefined && content.hero_headline !== null) setHeroHeadline(content.hero_headline);
         if (content.hero_subline !== undefined && content.hero_subline !== null) setHeroSubline(content.hero_subline);
-        if (content.hero_image !== undefined && content.hero_image !== null) setHeroImage(content.hero_image);
+        const desktopArt = savedHeroArt(content.hero_image, content.artwork_version) || BRAND_ART.banner;
+        setHeroImage(desktopArt);
         if (content.hero_cta1_text !== undefined && content.hero_cta1_text !== null) setHeroCta1Text(content.hero_cta1_text);
         if (content.hero_cta1_link !== undefined && content.hero_cta1_link !== null) setHeroCta1Link(content.hero_cta1_link);
         if (content.hero_cta2_text !== undefined && content.hero_cta2_text !== null) setHeroCta2Text(content.hero_cta2_text);
         if (content.hero_cta2_link !== undefined && content.hero_cta2_link !== null) setHeroCta2Link(content.hero_cta2_link);
 
-        if (content.mobile_hero_image !== undefined && content.mobile_hero_image !== null) setMobileHeroImage(content.mobile_hero_image);
+        setMobileHeroImage(savedHeroArt(content.mobile_hero_image, content.artwork_version) || desktopArt);
         if (content.mobile_eyebrow !== undefined && content.mobile_eyebrow !== null) setMobileEyebrow(content.mobile_eyebrow);
         if (content.mobile_headline !== undefined && content.mobile_headline !== null) setMobileHeadline(content.mobile_headline);
         if (content.mobile_subline !== undefined && content.mobile_subline !== null) setMobileSubline(content.mobile_subline);
@@ -290,6 +292,7 @@ export default function AdminSettingsPage() {
           youtube: youtube.trim(),
         },
         homepage_content: {
+          artwork_version: 1,
           hero_badge: heroBadge.trim(),
           hero_headline: heroHeadline.trim(),
           hero_subline: heroSubline.trim(),
@@ -644,6 +647,7 @@ export default function AdminSettingsPage() {
                     <label className="text-xs font-bold text-stone-700 block">
                       Desktop Hero Picture
                     </label>
+                    <p className="text-xs text-stone-500">The workshop banner is the default. Save another picture to feature it first; visitors can still switch back to the banner.</p>
 
                     {/* Live Image Preview Card */}
                     <div className="relative h-44 w-full rounded-2xl overflow-hidden border border-stone-200 bg-stone-100 shadow-inner group">
@@ -651,7 +655,7 @@ export default function AdminSettingsPage() {
                         src={heroImage}
                         alt="Desktop Hero Preview"
                         fill
-                        className="object-cover transition-transform group-hover:scale-105 duration-300"
+                        className={heroImage === BRAND_ART.banner ? "object-contain" : "object-cover"}
                         unoptimized
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent flex items-end p-3">
@@ -822,12 +826,12 @@ export default function AdminSettingsPage() {
                   {/* Right: Mobile Picture Controls */}
                   <div className="space-y-4">
                     <label className="text-xs font-bold text-stone-700 block">
-                      Mobile Front Picture (Portrait Orientation)
+                      Mobile Front Picture
                     </label>
 
                     {/* Phone Mockup Frame Preview */}
                     <div className="w-52 mx-auto rounded-3xl p-2.5 bg-stone-900 shadow-xl border-4 border-stone-800">
-                      <div className="relative h-64 w-full rounded-2xl overflow-hidden bg-stone-100 shadow-inner">
+                      <div className={`relative w-full rounded-2xl overflow-hidden bg-stone-100 shadow-inner ${mobileHeroImage === BRAND_ART.banner ? "aspect-[1200/630]" : "h-64"}`}>
                         <Image
                           src={mobileHeroImage}
                           alt="Mobile View Front Picture"
@@ -835,7 +839,7 @@ export default function AdminSettingsPage() {
                           className="object-cover"
                           unoptimized
                         />
-                        {/* Simulated Mobile Floating Badge */}
+                        {mobileHeroImage !== BRAND_ART.banner && <>
                         <div className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-white/90 backdrop-blur-xs text-[9px] font-bold text-stone-800 shadow-2xs">
                           {imageCaption}
                         </div>
@@ -845,6 +849,7 @@ export default function AdminSettingsPage() {
                           <span className="text-[9px] text-[#E0B382] leading-none">{craftSealCenter}</span>
                           <span className="text-[5px] tracking-tighter opacity-80">{craftSealBottom.slice(0, 5)}</span>
                         </div>
+                        </>}
                       </div>
                     </div>
 

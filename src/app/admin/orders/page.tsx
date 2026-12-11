@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useRef } from "react";
+import { useDeskResource } from "@/components/useDeskResource";
 import Link from "next/link";
 import { 
   ShoppingBag, 
@@ -64,17 +65,18 @@ const designId = (order:OrderRecord) => order.order_items?.find(i=>i.custom_desi
 
 export default function AdminOrdersPage() {
   const { formatPrice } = useCurrency();
-  const [orders, setOrders] = useState<OrderRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
   const [actionSuccess, setActionSuccess] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const {data:records, loading, error, refresh:fetchOrders} = useDeskResource<OrderRecord[]>(`/api/orders?status=${statusFilter}`, "orders");
+  const orders = records || [];
   const [searchTerm, setSearchTerm] = useState("");
 
   // Detail Modal
   const [selectedOrder, setSelectedOrder] = useState<OrderRecord | null>(null);
   const [detailHistory, setDetailHistory] = useState<any[]>([]);
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const [detailError,setDetailError] = useState("");
+  const detailRequest = useRef<AbortController | null>(null);
 
   // Status Change State
   const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
@@ -90,73 +92,44 @@ export default function AdminOrdersPage() {
   const [formProductId, setFormProductId] = useState("");
   const [formQuantity, setFormQuantity] = useState(1);
   const [formBankId, setFormBankId] = useState("");
-  const [formAddress, setFormAddress] = useState("Bole Subcity, Addis Ababa");
+  const [formAddress, setFormAddress] = useState("");
   const [formPhone, setFormPhone] = useState("");
   const [formNotes, setFormNotes] = useState("");
   const [isCreatingOrder, setIsCreatingOrder] = useState(false);
   const [createError, setCreateError] = useState("");
 
-  const fetchOrders = async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const res = await fetch(`/api/orders?status=${statusFilter}`);
-      const resJson = await res.json();
-      if (res.ok && resJson.orders) {
-        setOrders(resJson.orders);
-      } else {
-        throw new Error(resJson.error || "Failed to load orders");
-      }
-    } catch (err: any) {
-      setError(err.message || "Failed to fetch orders");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchOrders();
-  }, [statusFilter]);
-
   // Load auxiliary data for Create Order on Behalf
   const openCreateModal = async () => {
     setCreateModalOpen(true);
     setCreateError("");
+    setFormBuyerId(""); setFormPhone(""); setFormAddress(""); setFormNotes(""); setFormQuantity(1);
+    setCustomers([]); setProducts([]); setBanks([]); setFormProductId(""); setFormBankId("");
     try {
-      // 1. Fetch users with role customer
-      const userRes = await fetch("/api/admin/users?role=customer&pageSize=100");
+      const [userRes,prodRes,bankRes] = await Promise.all([fetch("/api/admin/users?role=customer&active=true&pageSize=200"),fetch("/api/products?pageSize=100"),fetch("/api/bank-accounts")]);
+      if (!userRes.ok || !prodRes.ok || !bankRes.ok) throw new Error("Could not load the customer, product or bank list. Reopen the order form to retry.");
       const userData = await userRes.json();
       if (userRes.ok && userData.users) {
         setCustomers(userData.users);
-        if (userData.users.length > 0 && !formBuyerId) {
-          setFormBuyerId(userData.users[0].id);
-          setFormPhone(userData.users[0].phone || "+251 911 000 000");
-        }
       }
 
       // 2. Fetch products
-      const prodRes = await fetch("/api/products?pageSize=50");
       const prodData = await prodRes.json();
       if (prodRes.ok && prodData.products) {
-        const availableProds = prodData.products.filter((p: any) => p.is_available);
+        const availableProds = prodData.products.filter((p: any) => p.is_available && !p.is_client_work && (p.stock_quantity == null || p.stock_quantity > 0));
         setProducts(availableProds);
-        if (availableProds.length > 0 && !formProductId) {
-          setFormProductId(availableProds[0].id);
-        }
       }
 
       // 3. Fetch active bank accounts
-      const bankRes = await fetch("/api/bank-accounts");
       const bankData = await bankRes.json();
       if (bankRes.ok && bankData.bankAccounts) {
         const activeBanks = bankData.bankAccounts.filter((b: any) => b.is_active !== false);
         setBanks(activeBanks);
-        if (activeBanks.length > 0 && !formBankId) {
+        if (activeBanks.length === 1) {
           setFormBankId(activeBanks[0].id);
         }
       }
     } catch (err) {
-      console.error("Error loading create order metadata:", err);
+      setCreateError(err instanceof Error ? err.message : "Could not load order options.");
     }
   };
 
@@ -217,18 +190,19 @@ export default function AdminOrdersPage() {
   };
 
   const openOrderDetail = async (order: OrderRecord) => {
+    detailRequest.current?.abort(); const c = new AbortController(); detailRequest.current = c;
+    setDetailHistory([]); setDetailError("");
     setSelectedOrder(order);
     setLoadingDetail(true);
     try {
-      const res = await fetch(`/api/orders/${order.id}`);
+      const res = await fetch(`/api/orders/${order.id}`, {cache:"no-store",signal:c.signal});
       const resJson = await res.json();
-      if (res.ok && resJson.order) {
-        setDetailHistory(resJson.order.order_status_history || []);
-      }
-    } catch {
-      setDetailHistory([]);
+      if (!res.ok || !resJson.order) throw new Error(resJson.error || "Could not load the order history.");
+      if (!c.signal.aborted) setDetailHistory(resJson.order.order_status_history || []);
+    } catch (e) {
+      if (!c.signal.aborted) setDetailError(e instanceof Error ? e.message : "Could not load the order history.");
     } finally {
-      setLoadingDetail(false);
+      if (!c.signal.aborted) setLoadingDetail(false);
     }
   };
 
@@ -311,9 +285,9 @@ export default function AdminOrdersPage() {
     if (!searchTerm.trim()) return true;
     const q = searchTerm.toLowerCase();
     return (
-      o.order_number.toLowerCase().includes(q) ||
+      o.order_number?.toLowerCase().includes(q) ||
       o.profiles?.full_name?.toLowerCase().includes(q) ||
-      o.phone.toLowerCase().includes(q)
+      o.phone?.toLowerCase().includes(q)
     );
   });
 
@@ -374,7 +348,7 @@ export default function AdminOrdersPage() {
       {error && (
         <div className="p-3.5 rounded-2xl bg-red-50 border border-red-200 text-red-800 text-xs flex items-center gap-2">
           <AlertCircle size={16} className="text-red-600" />
-          <span>{error}</span>
+          <span>{error}</span><button type="button" className="underline" onClick={fetchOrders}>Retry</button>
         </div>
       )}
 
@@ -400,6 +374,8 @@ export default function AdminOrdersPage() {
             { id: "in_production", label: "In Production" },
             { id: "ready", label: "Ready" },
             { id: "completed", label: "Completed" },
+            { id: "delivered", label: "Delivered" },
+            { id: "rejected", label: "Rejected" },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -423,7 +399,7 @@ export default function AdminOrdersPage() {
             <div className="w-8 h-8 border-2 border-[#1E3B2E] border-t-transparent rounded-full animate-spin mx-auto mb-2" />
             Loading orders catalog...
           </div>
-        ) : filteredOrders.length === 0 ? (
+        ) : error ? null : filteredOrders.length === 0 ? (
           <div className="py-20 text-center text-stone-400 text-xs">
             <ShoppingBag size={36} className="mx-auto text-stone-300 mb-2" />
             <p className="font-serif text-base font-bold text-stone-700">No orders matching criteria</p>
@@ -793,7 +769,7 @@ export default function AdminOrdersPage() {
                 </span>
                 {loadingDetail ? (
                   <p className="text-stone-400 text-center py-4">Loading history...</p>
-                ) : detailHistory.length === 0 ? (
+                ) : detailError ? <button className="btn-secondary" onClick={()=>openOrderDetail(selectedOrder)}>{detailError} Retry</button> : detailHistory.length === 0 ? (
                   <p className="text-stone-400 text-center py-4">No audit history recorded.</p>
                 ) : (
                   <div className="space-y-1.5">
@@ -859,7 +835,7 @@ export default function AdminOrdersPage() {
                   onChange={(e) => {
                     setFormBuyerId(e.target.value);
                     const selectedC = customers.find(c => c.id === e.target.value);
-                    if (selectedC?.phone) setFormPhone(selectedC.phone);
+                    setFormPhone(selectedC?.phone || "");
                   }}
                   className="w-full bg-[#FAF7F2] border border-stone-300 rounded-xl px-3 py-2 text-xs text-stone-800"
                 >

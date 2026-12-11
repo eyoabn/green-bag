@@ -1,55 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/utils/supabase/server";
+import { z } from "zod";
+import { completeRecovery, RecoveryError } from "@/utils/passwordRecovery";
 import { checkRateLimit } from "@/utils/rateLimit";
+import { logAuditEvent } from "@/utils/audit";
 
 export async function POST(request: NextRequest) {
   const rl = await checkRateLimit(request, { limit: 10, windowMs: 60000, prefix: "auth:reset" });
-  if (!rl.allowed && rl.response) {
-    return rl.response;
-  }
+  if (!rl.allowed && rl.response) return rl.response;
 
+  const input = await request.json().catch(() => null);
+  const proof = z.object({ flow: z.uuid(), code: z.string().min(1).max(512) }).safeParse(input);
+  if (!proof.success) return NextResponse.json({ error: "Open the link from your reset email or request a new one." }, { status: 401 });
+  const password = z.string().min(8).max(128).safeParse(input.password);
+  if (!password.success) return NextResponse.json({ error: "Choose a password between 8 and 128 characters." }, { status: 400 });
   try {
-    const body = await request.json().catch(() => ({}));
-    const { password } = body;
-
-    if (!password || typeof password !== "string" || password.length < 8 || password.length > 128) {
-      return NextResponse.json(
-        { error: "New password must be between 8 and 128 characters long." },
-        { status: 400 }
-      );
-    }
-
-    const supabase = await createClient();
-
-    const { data: { user }, error: userErr } = await supabase.auth.getUser();
-
-    if (userErr || !user) {
-      return NextResponse.json(
-        { error: "Password recovery session has expired or is invalid. Please request a new reset link." },
-        { status: 401 }
-      );
-    }
-
-    const { error: updateErr } = await supabase.auth.updateUser({
-      password: String(password),
-    });
-
-    if (updateErr) {
-      return NextResponse.json(
-        { error: updateErr.message || "Failed to update password. Please try again." },
-        { status: 400 }
-      );
-    }
-
-    return NextResponse.json({
-      success: true,
-      message: "Your password has been successfully updated. You may now sign in.",
-    });
-  } catch (err: any) {
-    console.error("Reset password API error:", err);
-    return NextResponse.json(
-      { error: "Unable to complete password reset at this time." },
-      { status: 500 }
-    );
+    const userId = await completeRecovery(proof.data.flow, proof.data.code, password.data);
+    await logAuditEvent({ actorId: userId, action: "AUTH_PASSWORD_RESET_COMPLETED", entity: "profiles", entityId: userId });
+    return NextResponse.json({ success: true }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    if (error instanceof RecoveryError) return NextResponse.json({ error: error.message }, { status: error.status });
+    return NextResponse.json({ error: "The recovery service is unavailable. Please try again." }, { status: 503 });
   }
 }

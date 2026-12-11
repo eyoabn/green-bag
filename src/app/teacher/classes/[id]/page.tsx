@@ -129,6 +129,7 @@ export default function ClassRosterPage({ params }: { params: Promise<{ id: stri
         body: JSON.stringify({
           enrollmentId: enrollment.id,
           action: "approve",
+          expectedProofPath: enrollment.payment_proof_path || null,
         }),
       });
 
@@ -332,7 +333,7 @@ export default function ClassRosterPage({ params }: { params: Promise<{ id: stri
 
                       <button
                         onClick={() => toggleAttendance(enr)}
-                        disabled={updatingId === enr.id}
+                        disabled={updatingId === enr.id || !['approved','confirmed'].includes(enr.status)}
                         className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 min-h-[44px] cursor-pointer ${
                           enr.attended
                             ? "bg-emerald-700 text-white"
@@ -375,7 +376,7 @@ export default function ClassRosterPage({ params }: { params: Promise<{ id: stri
                         <td className="py-4 px-6">
                           <button
                             onClick={() => toggleAttendance(enr)}
-                            disabled={updatingId === enr.id}
+                            disabled={updatingId === enr.id || !['approved','confirmed'].includes(enr.status)}
                             className="flex items-center gap-2 text-stone-800 hover:text-[#1E3B2E] font-semibold transition-colors cursor-pointer min-h-[44px]"
                           >
                             {enr.attended ? (

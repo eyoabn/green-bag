@@ -63,7 +63,7 @@ export async function GET(request: NextRequest) {
     }
 
     if (upcomingOnly) {
-      conditions.push(`cs.starts_at >= NOW()`);
+      conditions.push(`cs.status = 'scheduled' AND cs.starts_at >= NOW()`);
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
@@ -126,7 +126,7 @@ export async function GET(request: NextRequest) {
               ...(canSeePrivateHostFields ? { email: row.teacher_email } : {}),
             }
           : null,
-        enrollments,
+        ...(canSeePrivateHostFields ? { enrollments } : {}),
         enrolledCount: activeEnrollments.length,
         isFull: activeEnrollments.length >= row.capacity,
         spotsLeft: Math.max(0, row.capacity - activeEnrollments.length),
@@ -206,7 +206,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: "Teacher ID must be a valid UUID." }, { status: 400 });
       }
       const teacherRes = await pool.query(
-        "SELECT id, role FROM public.profiles WHERE id = $1 LIMIT 1",
+        "SELECT id, role FROM public.profiles WHERE id = $1 AND is_active LIMIT 1",
         [teacher_id]
       );
       const teacherProfile = teacherRes.rows[0];

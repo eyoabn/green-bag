@@ -13,6 +13,8 @@ Welcome to the **Ethiopia Arenguade Executive Administration Console**. This han
 3. You will be automatically directed to the **Executive Command Center** at **`/admin`**.
 4. The desktop top bar and mobile header display your **Real-Time Notification Bell**, showing instant alerts whenever customers place orders, upload receipts, or submit custom packaging dielines.
 
+**Password recovery:** Open **Users & Staff → Pending Password Reset Requests** and choose **Send Reset Link** on the customer’s request. The system sends it to the registered inbox. If the mail service rejects it, the request stays pending for a retry. Staff do not need to copy or forward a link.
+
 ---
 
 ## 2. Daily Workflow: Payment Verification Queue (`/admin/payments`)

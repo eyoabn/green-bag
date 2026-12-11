@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
+import { useDeskResource } from "@/components/useDeskResource";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { 
@@ -52,34 +53,11 @@ interface OrderRecord {
 export default function CustomerOrdersListPage() {
   const router = useRouter();
   const { formatPrice } = useCurrency();
-  const [orders, setOrders] = useState<OrderRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const {data:records,loading,error,refresh:fetchOrders} = useDeskResource<OrderRecord[]>(`/api/orders?scope=mine&status=${statusFilter}`,"orders");
+  const orders = records || [];
   const [searchTerm, setSearchTerm] = useState("");
   const [actionSuccess, setActionSuccess] = useState("");
-
-  const fetchOrders = async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const res = await fetch(`/api/orders?status=${statusFilter}`);
-      const data = await res.json();
-      if (res.ok && data.orders) {
-        setOrders(data.orders);
-      } else {
-        throw new Error(data.error || "Failed to load orders");
-      }
-    } catch (err: any) {
-      setError(err.message || "Failed to retrieve your orders");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchOrders();
-  }, [statusFilter]);
 
   const handleCancelOrder = async (orderId: string, orderNumber: string) => {
     if (!confirm(`Are you sure you want to cancel order ${orderNumber}?`)) return;
@@ -108,8 +86,8 @@ export default function CustomerOrdersListPage() {
     if (!searchTerm.trim()) return true;
     const q = searchTerm.toLowerCase();
     return (
-      o.order_number.toLowerCase().includes(q) ||
-      o.delivery_address.toLowerCase().includes(q) ||
+      o.order_number?.toLowerCase().includes(q) ||
+      o.delivery_address?.toLowerCase().includes(q) ||
       o.order_items?.some(i => i.products?.name?.toLowerCase().includes(q))
     );
   });
@@ -147,8 +125,9 @@ export default function CustomerOrdersListPage() {
           icon: Truck,
         };
       case "completed":
+      case "delivered":
         return {
-          label: "Completed",
+          label: status === "delivered" ? "Delivered" : "Completed",
           className: "bg-emerald-100 text-emerald-900 border-emerald-300",
           icon: CheckCircle2,
         };
@@ -209,7 +188,7 @@ export default function CustomerOrdersListPage() {
       {error && (
         <div className="p-3.5 rounded-2xl bg-red-50 border border-red-200 text-red-800 text-xs flex items-center gap-2">
           <AlertCircle size={16} className="text-red-600" />
-          <span>{error}</span>
+          <span>{error}</span><button type="button" className="underline" onClick={fetchOrders}>Retry</button>
         </div>
       )}
 
@@ -223,7 +202,9 @@ export default function CustomerOrdersListPage() {
             { id: "pending_verification", label: "Under Review" },
             { id: "approved", label: "Approved" },
             { id: "in_production", label: "In Production" },
+            { id: "ready", label: "Ready for Delivery" },
             { id: "completed", label: "Completed" },
+            { id: "delivered", label: "Delivered" },
             { id: "rejected", label: "Rejected" },
           ].map((tab) => (
             <button
@@ -259,7 +240,7 @@ export default function CustomerOrdersListPage() {
           <div className="w-8 h-8 border-2 border-[#1E3B2E] border-t-transparent rounded-full animate-spin mx-auto mb-2" />
           <span>Loading your order history from PostgreSQL...</span>
         </div>
-      ) : filteredOrders.length === 0 ? (
+      ) : error ? null : filteredOrders.length === 0 ? (
         <div className="text-center py-16 bg-white rounded-3xl border border-stone-200 p-8 shadow-xs">
           <div className="w-14 h-14 rounded-full bg-stone-100 flex items-center justify-center text-stone-400 mx-auto mb-3">
             <ShoppingBag size={24} />

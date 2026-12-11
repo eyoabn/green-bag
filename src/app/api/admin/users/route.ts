@@ -196,6 +196,10 @@ export async function POST(request: NextRequest) {
     const assignedRole = ["customer", "teacher", "admin"].includes(role) ? role : "teacher";
     const userPassword = password;
 
+    const provisioningSetupError = () => NextResponse.json({
+      error: "Staff account creation needs a valid server-only SUPABASE_SERVICE_ROLE_KEY for this Supabase project. Update it in deployment settings and redeploy.",
+    }, { status: 503 });
+    if (!process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()) return provisioningSetupError();
     const adminClient = createAdminClient();
     const { data: created, error: createError } = await adminClient.auth.admin.createUser({
       email: trimmedEmail,
@@ -210,6 +214,7 @@ export async function POST(request: NextRequest) {
 
     if (createError || !created?.user) {
       const msg = (createError?.message || "").toLowerCase();
+      if (createError?.status === 401 || createError?.status === 403 || msg.includes("invalid api key")) return provisioningSetupError();
       if (msg.includes("already registered") || msg.includes("already exists") || msg.includes("duplicate")) {
         return NextResponse.json(
           { error: "A user with this email already exists." },

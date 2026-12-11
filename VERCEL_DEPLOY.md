@@ -8,6 +8,8 @@ You MUST add these in your **Vercel project dashboard → Settings → Environme
 |---|---|
 | `NEXT_PUBLIC_SUPABASE_URL` | Your Supabase project URL (e.g. `https://xyz.supabase.co`) |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Your Supabase public anon key |
+| `SUPABASE_SERVICE_ROLE_KEY` | Server-only secret/service-role key from the same Supabase project, used to provision staff. Update it in the deployment environment and redeploy if Supabase reports an invalid API key. |
+| `NEXT_PUBLIC_SITE_URL` | Canonical HTTPS storefront origin for recovery email redirects |
 | `LIVEKIT_API_KEY` | LiveKit server API key (server-side only) |
 | `LIVEKIT_API_SECRET` | LiveKit server API secret (server-side only) |
 | `NEXT_PUBLIC_LIVEKIT_URL` | LiveKit websocket URL (e.g. `wss://your-project.livekit.cloud`) |
@@ -22,6 +24,14 @@ You MUST add these in your **Vercel project dashboard → Settings → Environme
 3. Add each variable above with its value from your `.env.local` file
 4. Use separate Supabase credentials for production and for preview/development. Follow [the product release guide](PRODUCT_WORKFLOW.md) on staging before updating production.
 5. Click **Save** then **Redeploy**
+
+## Password recovery rollout
+
+1. Apply [`20261211000000_password_recovery_flows.sql`](supabase/migrations/20261211000000_password_recovery_flows.sql) to the database used by the app. It builds on the existing [`password_reset_requests` queue](supabase/migrations/20261202000001_password_reset_requests.sql). Keep the `private` schema outside the Supabase Data API's exposed schemas.
+2. In **Supabase → Authentication → URL Configuration**, set the Site URL to `NEXT_PUBLIC_SITE_URL`. Allow the reset redirect under that origin including its flow query (for example `https://shop.example.com/reset-password?flow=*`, substituting your domain). Use a working SMTP sender for customer addresses. The standard Reset password template works; to add the workshop logo to the email, paste [the branded template](supabase/templates/recovery.html) into **Reset password**. Keep its `{{ .ConfirmationURL }}` link.
+3. On staging, request a reset with a customer test mailbox. Approve it in **Admin → Users & Staff**. Open the delivered email on another device or in a browser already signed in as an admin; change the customer password and explicitly sign in as the customer. Reopening the used link must not allow a second change. Links issued before this release need to be requested again.
+
+`npm run test:recovery` exercises approval, provider failure, recipient binding, retry, expiry and replay with isolated records. It does not send real email. The service holds the PKCE verifier for the emailed flow, so the customer does not need the approving administrator’s browser.
 
 ## Build Command
 The build command should be: `npm run build`

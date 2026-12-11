@@ -14,7 +14,8 @@ export async function GET(request: NextRequest) {
     const pageSize=Math.min(200,Math.max(1,parseInt(q.get("pageSize") || q.get("limit") || "100") || 100));
     const fields="*,profiles:submitted_by(id,full_name,email,phone),settlement:linked_order_id(id,total_price,product_payments(kind,amount,verified_at))";
     let query=sb.from("designs").select(fields,{count:"exact"});
-    if (user.role !== "admin") query=query.eq("submitted_by",user.id);
+    const own = user.role !== "admin" || q.get("scope") === "mine";
+    if (own) query=query.eq("submitted_by",user.id);
     if(q.get("balance")==="pending") query=query.eq("specs_json->balance_receipt->>status","pending");
     if(q.get("status") && q.get("status")!=="all") query=query.eq("status",q.get("status"));
     const {data,count,error}=await query.order("updated_at",{ascending:false}).range((page-1)*pageSize,page*pageSize-1);
@@ -22,7 +23,7 @@ export async function GET(request: NextRequest) {
     const focus=q.get("focus");
     if(page===1 && isValidUUID(focus || "") && !data?.some(d=>d.id===focus)) {
       let focused=sb.from("designs").select(fields).eq("id",focus);
-      if(user.role!=="admin") focused=focused.eq("submitted_by",user.id);
+      if(own) focused=focused.eq("submitted_by",user.id);
       const result=await focused.maybeSingle(); if(result.data) data?.unshift(result.data);
     }
     return NextResponse.json({success:true,designs:data,totalCount:count,page,pageSize});

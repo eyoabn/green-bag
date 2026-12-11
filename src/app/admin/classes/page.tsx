@@ -82,6 +82,7 @@ export default function AdminClassesPage() {
   const [selectedSessionForRoster, setSelectedSessionForRoster] = useState<ClassSession | null>(null);
   const [rosterEnrollments, setRosterEnrollments] = useState<StudentEnrollment[]>([]);
   const [rosterLoading, setRosterLoading] = useState(false);
+  const [rosterError,setRosterError] = useState("");
 
   // Form State
   const [formData, setFormData] = useState({
@@ -118,8 +119,8 @@ export default function AdminClassesPage() {
   const loadTeachers = async () => {
     try {
       const [teacherRes, adminRes] = await Promise.all([
-        fetch("/api/admin/users?role=teacher&pageSize=100"),
-        fetch("/api/admin/users?role=admin&pageSize=100")
+        fetch("/api/admin/users?role=teacher&active=true&pageSize=200"),
+        fetch("/api/admin/users?role=admin&active=true&pageSize=200")
       ]);
       const teacherData = await teacherRes.json();
       const adminData = await adminRes.json();
@@ -282,6 +283,7 @@ export default function AdminClassesPage() {
     setSelectedSessionForRoster(session);
     setRosterModalOpen(true);
     setRosterLoading(true);
+    setRosterError(""); setRosterEnrollments([]);
 
     try {
       const res = await fetch(`/api/classes/${session.id}`);
@@ -289,11 +291,10 @@ export default function AdminClassesPage() {
       if (res.ok && data.session?.enrollments) {
         setRosterEnrollments(data.session.enrollments);
       } else {
-        setRosterEnrollments([]);
+        throw new Error(data.error || "Could not load the class roster.");
       }
     } catch (err) {
-      console.error("Failed to load roster:", err);
-      setRosterEnrollments([]);
+      setRosterError(err instanceof Error ? err.message : "Could not load the class roster.");
     } finally {
       setRosterLoading(false);
     }
@@ -911,7 +912,7 @@ export default function AdminClassesPage() {
                 <Sparkles size={24} className="animate-spin text-[#8C4B31] mx-auto mb-2" />
                 <p className="text-xs text-stone-500">Loading student roster...</p>
               </div>
-            ) : rosterEnrollments.length === 0 ? (
+            ) : rosterError ? <div role="alert" className="app-card">{rosterError} <button className="underline" onClick={()=>openRosterModal(selectedSessionForRoster)}>Retry roster</button></div> : rosterEnrollments.length === 0 ? (
               <div className="p-8 text-center bg-stone-50 rounded-2xl border border-stone-100">
                 <Users size={32} className="text-stone-400 mx-auto mb-2" />
                 <p className="text-xs font-bold text-stone-700">No students enrolled yet</p>
@@ -953,6 +954,7 @@ export default function AdminClassesPage() {
                           <td className="py-3 px-3 text-center">
                             <button
                               onClick={() => handleToggleAttendance(enr.id, enr.attended)}
+                              disabled={!['approved','confirmed'].includes(enr.status)}
                               className="p-1.5 rounded-lg hover:bg-stone-200 transition-colors cursor-pointer text-stone-700"
                               title={enr.attended ? "Mark as Not Attended" : "Mark as Attended"}
                             >

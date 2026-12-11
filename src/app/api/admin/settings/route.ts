@@ -11,6 +11,7 @@ import {
   extractDesignPricing 
 } from "@/utils/designPricing";
 import { isSafeHttpOrRelativeUrl } from "@/utils/validation";
+import { BRAND_ART } from "@/config/brand";
 
 const safeSocialValueSchema = z
   .string()
@@ -58,14 +59,14 @@ export const DEFAULT_HOMEPAGE_CMS = {
   hero_badge: "Addis Ababa • Artisanal Kraft Guild",
   hero_headline: "Artisanal Kraft Packaging & Craft Academy",
   hero_subline: "100% biodegradable kraft shopping bags, specialty coffee pouches, and luxury boutique carriers. Learn the trade in our Addis Ababa workshops or join live online masterclasses.",
-  hero_image: "/images/photo_3_2026-09-05_00-36-02.jpg",
+  hero_image: BRAND_ART.banner,
   hero_cta1_text: "Explore catalog",
   hero_cta1_link: "/products",
   hero_cta2_text: "Book workshop",
   hero_cta2_link: "/learn/schedule",
 
   // Mobile-specific UI / UX controls
-  mobile_hero_image: "/images/photo_3_2026-09-05_00-36-02.jpg",
+  mobile_hero_image: BRAND_ART.banner,
   mobile_eyebrow: "Packaging with provenance",
   mobile_headline: "Made by hand. Built for your brand.",
   mobile_subline: "Biodegradable paper packaging, shaped by Ethiopian craft and engineered for modern retail.",

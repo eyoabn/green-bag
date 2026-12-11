@@ -2,6 +2,12 @@
 
 **Product release:** see [the product workflow and upgrade guide](PRODUCT_WORKFLOW.md). On an existing installation, `npm run products:db` checks the required schema without making changes. `npm run test:products` exercises the product workflow on an isolated database.
 
+**Account recovery:** see [mail setup and the required recovery migration](VERCEL_DEPLOY.md#password-recovery-rollout). Run `npm run test:recovery` for the isolated regression suite.
+
+**Project review:** [78/100 scorecard, storefront previews and release priorities](reviews/2026-12-11/PROJECT_REVIEW.md).
+
+**Admin operations:** [database repair, deployment status and verification](reviews/2026-12-11/OPERATIONS.md). `npm run operations:check` checks Overview and Payments against the configured database without changing records.
+
 A production-grade, full-stack web platform for **Ethiopia Arenguade Paper Product**, combining sustainable packaging e-commerce, custom packaging design dieline submissions, vocational bag-making academy workshops (both in-person and live online via LiveKit), and an executive administrative operations console.
 
 ---

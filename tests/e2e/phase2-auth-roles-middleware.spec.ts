@@ -197,7 +197,7 @@ test.describe("Phase 2: Auth, Roles, Middleware & Navigation", () => {
     // Submit email on page
     await page.fill('input[type="email"]', testResetEmail);
     await page.click('button[type="submit"]');
-    await expect(page.locator("text=dispatched")).toBeVisible();
+    await expect(page.getByRole("status")).toContainText("an administrator will review your request");
 
     // 2. Direct API test of forgot password endpoint with another unique email
     const apiResetEmail = `api.reset.${Date.now()}@testgreenwork.com`;
@@ -211,7 +211,8 @@ test.describe("Phase 2: Auth, Roles, Middleware & Navigation", () => {
     // 3. Visit /reset-password
     await page.goto("/reset-password");
     await expect(page.locator("h1")).toContainText(/Set New Password/i);
-    await expect(page.locator('input[type="password"]').first()).toBeVisible();
+    await expect(page.getByRole("link", { name: "Request a new link" })).toBeVisible();
+    await expect(page.locator('input[type="password"]')).toHaveCount(0);
   });
 
   // 9. Profile management: edit name, phone, and view read-only role

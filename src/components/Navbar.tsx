@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import Image from "next/image";
+import { BrandMark } from "@/components/BrandMark";
 import { usePathname } from "next/navigation";
 import { 
   ShoppingBag, 
@@ -69,23 +69,8 @@ export default function Navbar() {
       <div className="max-w-7xl mx-auto">
         <nav className="bg-[#FAF7F2]/95 backdrop-blur-xl border border-stone-300/60 shadow-lg shadow-stone-900/5 rounded-full px-4 sm:px-6 py-2.5 sm:py-3.5 flex items-center justify-between">
           
-          {/* Brand Logo with reference brand-mark polygon on mobile */}
-          <Link href="/" className="flex items-center gap-2.5 sm:gap-3 group">
-            <div className="md:hidden shrink-0">
-              <div className="brand-mark shadow-xs" aria-hidden="true">
-                <span>አ</span>
-              </div>
-            </div>
-            <div className="hidden md:flex w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-[#FAF7F2] border border-stone-300/80 p-0.5 items-center justify-center shadow-xs group-hover:scale-105 group-hover:border-[#1E3B2E]/40 transition-all shrink-0 overflow-hidden">
-              <Image
-                src="/images/arenguade-icon-transparent.png"
-                alt="Arenguade Artisanal Packaging & Craft Academy"
-                width={40}
-                height={40}
-                className="w-full h-full object-contain"
-                priority
-              />
-            </div>
+          <Link href="/" className="flex min-w-0 items-center gap-1.5 sm:gap-2.5 group">
+            <BrandMark className="h-9 w-7 sm:h-10 sm:w-8" />
             <span className="font-serif text-lg sm:text-xl font-bold tracking-tight text-[#1E3B2E] group-hover:text-[#8C4B31] transition-colors leading-none">
               {BRAND_CONFIG.shortName}
             </span>
@@ -117,7 +102,7 @@ export default function Navbar() {
           </div>
 
           {/* Right Action Controls (Desktop) */}
-          <div className="hidden sm:flex items-center gap-3">
+          <div className="hidden lg:flex items-center gap-3">
             {/* Language Switcher: English / Amharic */}
             <button
               onClick={toggleLang}

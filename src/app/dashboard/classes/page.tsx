@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { 
   BookOpen, 
@@ -20,6 +20,8 @@ import {
   User
 } from "lucide-react";
 import { uploadFileSafely } from "@/utils/fileUpload";
+import { useDeskClock, useDeskResource } from "@/components/useDeskResource";
+import { canJoinClass } from "@/utils/classAdmission";
 
 interface EnrollmentItem {
   id: string;
@@ -50,16 +52,10 @@ interface EnrollmentItem {
 }
 
 export default function MyClassesPage() {
-  const [enrollments, setEnrollments] = useState<EnrollmentItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { data:records, loading, error:loadError, refresh:fetchEnrollments } = useDeskResource<EnrollmentItem[]>("/api/enrollments?scope=mine","enrollments");
+  const enrollments = records || [];
   const [activeTab, setActiveTab] = useState<"upcoming" | "past">("upcoming");
-  const [currentTime, setCurrentTime] = useState<number>(0);
-
-  useEffect(() => {
-    setCurrentTime(Date.now());
-    const interval = setInterval(() => setCurrentTime(Date.now()), 30000);
-    return () => clearInterval(interval);
-  }, []);
+  const currentTime = useDeskClock();
 
   // Re-upload proof state
   const [reuploadingId, setReuploadingId] = useState<string | null>(null);
@@ -67,25 +63,6 @@ export default function MyClassesPage() {
   const [isSubmittingProof, setIsSubmittingProof] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
-
-  const fetchEnrollments = async () => {
-    setLoading(true);
-    try {
-      const res = await fetch("/api/enrollments");
-      const data = await res.json();
-      if (res.ok && data.enrollments) {
-        setEnrollments(data.enrollments);
-      }
-    } catch (err) {
-      console.error("Failed to load registrations:", err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchEnrollments();
-  }, []);
 
   const handleCancelEnrollment = async (enrollmentId: string, title: string) => {
     if (!confirm(`Are you sure you want to cancel your seat for "${title}"?`)) return;
@@ -254,7 +231,7 @@ export default function MyClassesPage() {
             <Sparkles size={28} className="animate-spin text-[#8C4B31] mx-auto mb-2" />
             <p className="text-xs font-bold text-stone-600">Loading your workshop registrations...</p>
           </div>
-        ) : currentList.length === 0 ? (
+        ) : loadError ? <div role="alert" className="app-card text-sm">{loadError} <button onClick={fetchEnrollments} className="underline">Retry registrations</button></div> : currentList.length === 0 ? (
           <div className="py-16 text-center bg-white rounded-3xl border border-stone-200 p-8">
             <BookOpen size={36} className="text-stone-300 mx-auto mb-3" />
             <h3 className="font-serif text-lg font-bold text-stone-800">
@@ -288,10 +265,7 @@ export default function MyClassesPage() {
             // Live Join Button State:
             // - If not approved: disabled with notice
             // - If approved: enabled if session is live or within 10-minute start window
-            const isSessionLive = session?.status === "live";
-            const sessionStart = session?.starts_at ? new Date(session.starts_at) : null;
-            const diffMinutes = sessionStart && currentTime ? (sessionStart.getTime() - currentTime) / (1000 * 60) : 999;
-            const canJoinLive = isApproved && (isSessionLive || diffMinutes <= 10) && !isEnded && !isCancelled;
+            const canJoinLive = canJoinClass(enr.status,session,currentTime);
 
             return (
               <div

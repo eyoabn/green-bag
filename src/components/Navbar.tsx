@@ -10,7 +10,6 @@ import {
   BookOpen, 
   Menu, 
   X, 
-  ArrowRight, 
   User,
   LogOut,
   ChevronDown,
@@ -71,20 +70,20 @@ export default function Navbar() {
           
           <Link href="/" className="flex min-w-0 items-center gap-1.5 sm:gap-2.5 group">
             <BrandMark className="h-9 w-7 sm:h-10 sm:w-8" />
-            <span className="font-serif text-lg sm:text-xl font-bold tracking-tight text-[#1E3B2E] group-hover:text-[#8C4B31] transition-colors leading-none">
+            <span className="font-serif text-lg sm:text-xl font-bold tracking-tight text-[#1E3B2E] group-hover:text-[#8C4B31] transition-colors leading-none whitespace-nowrap">
               {BRAND_CONFIG.shortName}
             </span>
           </Link>
 
           {/* Desktop Navigation Links */}
-          <div className="hidden xl:flex items-center gap-1 bg-stone-200/40 p-1 rounded-full border border-stone-300/40">
+          <div className="hidden lg:flex items-center gap-1 bg-stone-200/40 p-1 rounded-full border border-stone-300/40">
             {navLinks.map((link) => {
               const isActive = pathname === link.href;
               return (
                 <Link
                   key={link.href}
                   href={link.href}
-                  className={`px-4 py-1.5 rounded-full text-xs font-semibold tracking-wide transition-all flex items-center gap-1.5 ${
+                  className={`px-3 xl:px-4 py-1.5 rounded-full text-xs font-semibold tracking-wide transition-all flex items-center gap-1.5 whitespace-nowrap ${
                     isActive
                       ? "bg-[#1E3B2E] text-white shadow-sm"
                       : "text-stone-700 hover:text-stone-950 hover:bg-white/70"
@@ -102,11 +101,11 @@ export default function Navbar() {
           </div>
 
           {/* Right Action Controls (Desktop) */}
-          <div className="hidden xl:flex items-center gap-3">
+          <div className="hidden lg:flex items-center gap-2 xl:gap-3">
             {/* Language Switcher: English / Amharic */}
             <button
               onClick={toggleLang}
-              className="text-xs font-semibold px-3 py-1.5 rounded-full bg-stone-200/60 hover:bg-stone-300/70 text-stone-700 border border-stone-300/40 transition-all flex items-center gap-1.5"
+              className="text-xs font-semibold px-2.5 xl:px-3 py-1.5 rounded-full bg-stone-200/60 hover:bg-stone-300/70 text-stone-700 border border-stone-300/40 transition-all flex items-center gap-1.5 whitespace-nowrap"
               title={lang === "en" ? "Switch to Amharic / አማርኛ" : "Switch to English"}
               aria-label="Toggle language"
             >
@@ -238,7 +237,7 @@ export default function Navbar() {
           </div>
 
           {/* Mobile Right Controls: Language Toggle + Cart Pill + Notification + Menu */}
-          <div className="flex xl:hidden shrink-0 items-center gap-1.5 sm:gap-2">
+          <div className="flex lg:hidden shrink-0 items-center gap-1.5 sm:gap-2">
             {/* Language Switcher Pill */}
             <div className="flex items-center rounded-full border border-stone-300/70 bg-white/70 p-0.5 shadow-2xs">
               <button
@@ -288,14 +287,14 @@ export default function Navbar() {
         {/* Mobile Backdrop Overlay */}
         {mobileMenuOpen && (
           <div 
-            className="fixed inset-0 bg-stone-900/40 backdrop-blur-xs z-40 xl:hidden animate-in fade-in duration-200"
+            className="fixed inset-0 bg-stone-900/40 backdrop-blur-xs z-40 lg:hidden animate-in fade-in duration-200"
             onClick={() => setMobileMenuOpen(false)}
           />
         )}
 
         {/* Mobile Dropdown Menu Drawer */}
         {mobileMenuOpen && (
-          <div id="public-menu" className="xl:hidden relative z-50 mt-2 max-h-[calc(100dvh-7rem)] overflow-y-auto overscroll-contain bg-[#FAF7F2] border border-stone-300/90 shadow-2xl rounded-3xl p-5 flex flex-col gap-3 animate-in fade-in slide-in-from-top-2">
+          <div id="public-menu" className="lg:hidden relative z-50 mt-2 max-h-[calc(100dvh-7rem)] overflow-y-auto overscroll-contain bg-[#FAF7F2] border border-stone-300/90 shadow-2xl rounded-3xl p-5 flex flex-col gap-3 animate-in fade-in slide-in-from-top-2">
             
             {/* Quick Language Toggle inside Menu */}
             <div className="flex items-center justify-between pb-3 border-b border-stone-200">

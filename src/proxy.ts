@@ -4,6 +4,14 @@ import { updateSession } from '@/utils/supabase/middleware'
 const PROTECTED_PREFIXES = ['/admin', '/teacher', '/dashboard', '/profile']
 
 export async function proxy(request: NextRequest) {
+  // If Supabase Auth redirected a PKCE recovery/confirmation code to "/" because
+  // /reset-password wasn't matched in Redirect URLs, forward it to /reset-password.
+  if (request.nextUrl.pathname === '/' && request.nextUrl.searchParams.has('code')) {
+    const dest = request.nextUrl.clone()
+    dest.pathname = '/reset-password'
+    return NextResponse.redirect(dest, 307)
+  }
+
   try {
     return await updateSession(request)
   } catch {

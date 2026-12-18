@@ -1031,7 +1031,11 @@ function CustomerDesignsContent() {
                           <Truck size={20} className="text-emerald-700" />
                           <div>
                             <h4 className="font-serif text-base font-bold text-stone-900">
-                              Production Finished — Choose Delivery Method
+                              {isDelivered
+                                ? "Order Delivered & Completed"
+                                : specsObj.delivery_preference
+                                ? "Delivery Confirmed — Ready for Handoff"
+                                : "Step 5: Choose How to Receive Your Order"}
                             </h4>
                             <p className="text-[11px] text-stone-600">
                               Your packaging passed quality inspection. Select factory pickup or direct delivery.

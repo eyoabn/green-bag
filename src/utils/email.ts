@@ -74,13 +74,15 @@ export function buildTrackingEmail({
   return { subject, text, html };
 }
 
-export async function sendEmail(msg: EmailMessage): Promise<{ delivered: boolean; provider: string }> {
+export async function sendEmail(
+  msg: EmailMessage
+): Promise<{ delivered: boolean; provider: string; error?: string; id?: string }> {
   const recipients = (Array.isArray(msg.to) ? msg.to : [msg.to])
     .map((e) => e.trim())
     .filter((e) => e.includes("@"));
 
   if (recipients.length === 0) {
-    return { delivered: false, provider: "none" };
+    return { delivered: false, provider: "none", error: "No valid recipient email address." };
   }
 
   const resendKey = process.env.RESEND_API_KEY?.trim();
@@ -101,16 +103,18 @@ export async function sendEmail(msg: EmailMessage): Promise<{ delivered: boolean
           text: msg.text,
           html: msg.html,
         }),
+        signal: AbortSignal.timeout(10000),
       });
+      const resBody = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const errText = await res.text().catch(() => "");
-        console.error("Resend email delivery failed:", res.status, errText);
-        return { delivered: false, provider: "resend" };
+        const errMsg = resBody?.message || resBody?.error || `HTTP ${res.status}`;
+        console.error("Resend email delivery failed:", res.status, errMsg);
+        return { delivered: false, provider: "resend", error: errMsg };
       }
-      return { delivered: true, provider: "resend" };
-    } catch (err) {
+      return { delivered: true, provider: "resend", id: resBody?.id };
+    } catch (err: any) {
       console.error("Resend email error:", err);
-      return { delivered: false, provider: "resend" };
+      return { delivered: false, provider: "resend", error: err?.message || "Network error" };
     }
   }
 
@@ -121,11 +125,12 @@ export async function sendEmail(msg: EmailMessage): Promise<{ delivered: boolean
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...msg, to: recipients }),
+        signal: AbortSignal.timeout(10000),
       });
-      return { delivered: res.ok, provider: "webhook" };
-    } catch (err) {
+      return { delivered: res.ok, provider: "webhook", error: res.ok ? undefined : `HTTP ${res.status}` };
+    } catch (err: any) {
       console.error("Email webhook error:", err);
-      return { delivered: false, provider: "webhook" };
+      return { delivered: false, provider: "webhook", error: err?.message || "Webhook error" };
     }
   }
 
@@ -135,7 +140,11 @@ export async function sendEmail(msg: EmailMessage): Promise<{ delivered: boolean
       `[EMAIL_OUTBOX] To: ${recipients.join(", ")} | Subject: ${msg.subject}`
     );
   }
-  return { delivered: false, provider: "outbox-log" };
+  return {
+    delivered: false,
+    provider: "outbox-log",
+    error: "RESEND_API_KEY is not set in environment variables.",
+  };
 }
 
 export async function dispatchNotificationEmails(

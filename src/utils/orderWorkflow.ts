@@ -1,6 +1,7 @@
 import { pool } from "@/utils/db";
 import { designIntake } from "@/utils/designIntake";
 import { persistMessages } from "@/utils/workflowMessages";
+import { dispatchNotificationEmails } from "@/utils/email";
 import { settlementSummary, etb } from "@/utils/settlement";
 import type { PoolClient } from "pg";
 import { isValidUUID, isValidStoragePathForUser } from "@/utils/validation";
@@ -1092,6 +1093,30 @@ export async function executeDesignTransition(params: {
 
     await persistMessages(client,notifications);
     await client.query("COMMIT");
+
+    // Also mirror email updates to the opposite party (admin <-> customer) without altering in-app notification counts
+    const mirrorEmails: PendingNotification[] = [];
+    for (const n of notifications) {
+      if (n.target === "user" && n.link.startsWith("/dashboard/designs")) {
+        mirrorEmails.push({
+          target: "admins",
+          title: `[Admin Copy] ${n.title}`,
+          body: n.body,
+          link: `/admin/designs?id=${designId}`,
+        });
+      } else if (n.target === "admins" && n.link.startsWith("/admin/designs") && existing.submitted_by) {
+        mirrorEmails.push({
+          target: "user",
+          userId: existing.submitted_by,
+          title: n.title,
+          body: n.body,
+          link: `/dashboard/designs?id=${designId}`,
+        });
+      }
+    }
+    if (mirrorEmails.length > 0) {
+      void dispatchNotificationEmails(mirrorEmails);
+    }
 
     return {
       design: updatedRows[0],

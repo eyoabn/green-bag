@@ -1385,20 +1385,34 @@ function AdminDesignsContent() {
 
                         {nextStage && (
                           <div className="p-4 rounded-2xl bg-[#FAF7F2] border border-stone-200 space-y-3">
-                            <div className="text-xs font-bold text-stone-800 uppercase tracking-wider">
-                              {isAm ? "ወደ ቀጣይ ደረጃ ይለፉ (በአንድ ጊዜ አንድ ደረጃ)" : "Advance One Stage"}
-                            </div>
-                            {nextStage==='ready_for_delivery' && ledger && <p className="text-sm text-[#284735]">{ledger.state==='due' ? `Marking ready will notify the customer of the remaining ${etb(ledger.due!)}.` : ledger.state==='paid' ? 'Paid in full. Only a delivery notice will be sent.' : ledger.state==='review' ? 'The final receipt is already under review.' : 'Reconcile the payment record before requesting money.'}</p>}
-                            {issues.stageAction && <p role="alert" className="text-sm text-red-800">{issues.stageAction}</p>}
-
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
                               <div>
+                                <div className="text-xs font-bold text-[#1E3B2E] uppercase tracking-wider">
+                                  {isAm ? "ቀጣይ እርምጃ" : `Next Step: ${nextStageMeta?.en || nextStage}`}
+                                </div>
+                                {nextStage === "delivered" && !specsObj.delivery_preference && (
+                                  <p className="text-xs text-amber-800 font-semibold mt-0.5">
+                                    Waiting for customer to choose Pickup or Delivery first.
+                                  </p>
+                                )}
+                                {nextStage === "delivered" && specsObj.delivery_preference && (
+                                  <p className="text-xs text-emerald-800 font-semibold mt-0.5">
+                                    Customer is ready ({specsObj.delivery_preference.option === "pickup" ? "Factory Pickup" : "Direct Delivery"}). Click below once handed over.
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                            {nextStage==='ready_for_delivery' && ledger && <p className="text-xs text-[#284735] bg-white px-3 py-2 rounded-xl border border-stone-200">{ledger.state==='due' ? `Marking ready will notify the customer of the remaining ${etb(ledger.due!)}.` : ledger.state==='paid' ? 'Paid in full. Only a delivery notice will be sent.' : ledger.state==='review' ? 'The final receipt is already under review.' : 'Reconcile the payment record before requesting money.'}</p>}
+                            {issues.stageAction && <p role="alert" className="text-xs font-semibold text-red-800">{issues.stageAction}</p>}
+
+                            <div className="flex flex-col sm:flex-row sm:items-end gap-3 text-xs">
+                              <div className="flex-1">
                                 <label htmlFor={controlId(design.id,'dispatchLocation')} className="block text-[10px] font-bold text-stone-600 uppercase mb-1">
-                                  {nextStage === "ready_for_delivery" ? "Pickup / dispatch location *" : isAm ? "ቦታ / ክፍል" : "Location / station"}
+                                  {nextStage === "ready_for_delivery" ? "Pickup / dispatch location *" : isAm ? "ቦታ / ክፍል" : "Current location / station (optional)"}
                                 </label>
                                 <input
                                   type="text"
-                                  placeholder="e.g. Addis Ababa Plant - Press 2"
+                                  placeholder="e.g. Bole Factory Gate / Addis Ababa Plant"
                                   {...inputProps('dispatchLocation')}
                                   value={stageLocations[design.id] ?? ""}
                                   onChange={(e) =>
@@ -1408,42 +1422,11 @@ function AdminDesignsContent() {
                                 />{feedback('dispatchLocation')}
                               </div>
 
-                              <div>
-                                <label className="block text-[10px] font-bold text-stone-600 uppercase mb-1">
-                                  {isAm ? "የሚጠበቅ ቀን (አማራጭ)" : "Expected Date (Optional)"}
-                                </label>
-                                <input
-                                  type="date"
-                                  value={stageExpectedDates[design.id] ?? ""}
-                                  onChange={(e) =>
-                                    setStageExpectedDates((prev) => ({ ...prev, [design.id]: e.target.value }))
-                                  }
-                                  className="w-full p-2.5 rounded-xl border border-stone-300 bg-white text-xs"
-                                />
-                              </div>
-
-                              <div>
-                                <label className="block text-[10px] font-bold text-stone-600 uppercase mb-1">
-                                  {isAm ? "ማስታወሻ (አማራጭ)" : "Note (Optional)"}
-                                </label>
-                                <input
-                                  type="text"
-                                  placeholder="e.g. Ink calibration completed"
-                                  value={stageNotes[design.id] ?? ""}
-                                  onChange={(e) =>
-                                    setStageNotes((prev) => ({ ...prev, [design.id]: e.target.value }))
-                                  }
-                                  className="w-full p-2.5 rounded-xl border border-stone-300 bg-white text-xs"
-                                />
-                              </div>
-                            </div>
-
-                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                               <button
                                 type="button"
                                 onClick={() => handleAdvanceStage(design.id, nextStage)}
                                 disabled={actionLoadingId === design.id || (nextStage === "delivered" && !specsObj.delivery_preference)}
-                                className="px-5 py-2.5 rounded-xl bg-[#1E3B2E] hover:bg-[#8C4B31] text-white text-xs font-bold transition-all shadow-sm flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                                className="px-5 py-2.5 rounded-xl bg-[#1E3B2E] hover:bg-[#8C4B31] text-white text-xs font-bold transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shrink-0"
                               >
                                 <ArrowRight size={14} />
                                 <span>
@@ -1452,18 +1435,64 @@ function AdminDesignsContent() {
                                     : `Advance to ${nextStageMeta?.en || nextStage}`}
                                 </span>
                               </button>
-
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setShowCorrectBox((prev) => ({ ...prev, [design.id]: !prev[design.id] }))
-                                }
-                                className="px-3.5 py-2 rounded-xl bg-white hover:bg-amber-50 border border-stone-300 text-stone-700 text-xs font-bold cursor-pointer"
-                              >
-                                {isAm ? "የተሳሳተ ደረጃ አርም" : "Correct Mistaken Stage"}
-                              </button>
-                              <button type="button" className="btn-secondary text-xs" disabled={actionLoadingId===design.id || ![stageLocations[design.id],stageExpectedDates[design.id],stageNotes[design.id]].some(v=>v?.trim())} onClick={()=>handleAdvanceStage(design.id,currentStage,true)}>Update station / ETA only</button>
                             </div>
+
+                            <details className="pt-1">
+                              <summary className="text-[11px] font-semibold text-stone-600 hover:text-stone-900 cursor-pointer select-none">
+                                More options (expected date, note, or fix stage)
+                              </summary>
+                              <div className="mt-3 space-y-3 pt-3 border-t border-stone-200/70">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                                  <div>
+                                    <label className="block text-[10px] font-bold text-stone-600 uppercase mb-1">
+                                      {isAm ? "የሚጠበቅ ቀን (አማራጭ)" : "Expected Date (Optional)"}
+                                    </label>
+                                    <input
+                                      type="date"
+                                      value={stageExpectedDates[design.id] ?? ""}
+                                      onChange={(e) =>
+                                        setStageExpectedDates((prev) => ({ ...prev, [design.id]: e.target.value }))
+                                      }
+                                      className="w-full p-2.5 rounded-xl border border-stone-300 bg-white text-xs"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-[10px] font-bold text-stone-600 uppercase mb-1">
+                                      {isAm ? "ማስታወሻ (አማራጭ)" : "Note (Optional)"}
+                                    </label>
+                                    <input
+                                      type="text"
+                                      placeholder="e.g. Ink calibration completed"
+                                      value={stageNotes[design.id] ?? ""}
+                                      onChange={(e) =>
+                                        setStageNotes((prev) => ({ ...prev, [design.id]: e.target.value }))
+                                      }
+                                      className="w-full p-2.5 rounded-xl border border-stone-300 bg-white text-xs"
+                                    />
+                                  </div>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setShowCorrectBox((prev) => ({ ...prev, [design.id]: !prev[design.id] }))
+                                    }
+                                    className="px-3.5 py-2 rounded-xl bg-white hover:bg-amber-50 border border-stone-300 text-stone-700 text-xs font-bold cursor-pointer"
+                                  >
+                                    {isAm ? "የተሳሳተ ደረጃ አርም" : "Correct Mistaken Stage"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn-secondary text-xs"
+                                    disabled={actionLoadingId===design.id || ![stageLocations[design.id],stageExpectedDates[design.id],stageNotes[design.id]].some(v=>v?.trim())}
+                                    onClick={()=>handleAdvanceStage(design.id,currentStage,true)}
+                                  >
+                                    Update station / ETA only
+                                  </button>
+                                </div>
+                              </div>
+                            </details>
                           </div>
                         )}
 

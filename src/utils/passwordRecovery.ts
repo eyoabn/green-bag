@@ -79,40 +79,72 @@ export function sendRecoveryEmail(target: ResetTarget, adminId: string) {
   });
 }
 
-export async function completeRecovery(flow: string, code: string, password: string) {
+export async function completeRecovery(flow: string | null, code: string, password: string) {
   const result = await transaction(async (db) => {
-    const { rows: [row] } = await db.query(`SELECT f.* FROM private.password_recovery_flows f
-      JOIN public.profiles p ON p.id = f.user_id JOIN auth.users a ON a.id = p.id
-      WHERE f.id = $1 AND f.expires_at > now() AND p.is_active AND lower(a.email) = f.email
-      FOR UPDATE OF f`, [flow]);
-    if (!row) throw invalidLink();
-
     const codeDigest = digest(code);
-    let token: string;
-    if (row.verifier) {
-      const exchange = await authRequest("token?grant_type=pkce", { auth_code: code, code_verifier: row.verifier });
-      if (exchange.status >= 500) throw new RecoveryError("The recovery service is unavailable. Please try again.", 503);
-      if (!exchange.ok) throw invalidLink();
-      const session = await exchange.json();
-      if (!session.access_token || session.user?.id !== row.user_id || session.user.email?.toLowerCase() !== row.email) throw invalidLink();
-      token = session.access_token;
-      // The provider consumes the code on exchange. Let the same link retry a
-      // rejected password for five minutes, without returning a session to the browser.
-      await db.query(`UPDATE private.password_recovery_flows SET verifier = NULL, code_digest = $2, retry_token = $3,
-        expires_at = least(expires_at, now() + interval '5 minutes') WHERE id = $1`, [flow, codeDigest, token]);
+    let row: any = null;
+    let token: string | null = null;
+
+    if (flow) {
+      const { rows: [found] } = await db.query(`SELECT f.* FROM private.password_recovery_flows f
+        JOIN public.profiles p ON p.id = f.user_id JOIN auth.users a ON a.id = p.id
+        WHERE f.id = $1 AND f.expires_at > now() AND p.is_active AND lower(a.email) = f.email
+        FOR UPDATE OF f`, [flow]);
+      row = found;
+      if (!row) throw invalidLink();
+
+      if (row.verifier) {
+        const exchange = await authRequest("token?grant_type=pkce", { auth_code: code, code_verifier: row.verifier });
+        if (exchange.status >= 500) throw new RecoveryError("The recovery service is unavailable. Please try again.", 503);
+        if (!exchange.ok) throw invalidLink();
+        const session = await exchange.json();
+        if (!session.access_token || session.user?.id !== row.user_id || session.user.email?.toLowerCase() !== row.email) throw invalidLink();
+        token = session.access_token;
+        await db.query(`UPDATE private.password_recovery_flows SET verifier = NULL, code_digest = $2, retry_token = $3,
+          expires_at = least(expires_at, now() + interval '5 minutes') WHERE id = $1`, [row.id, codeDigest, token]);
+      } else {
+        if (row.code_digest !== codeDigest) throw invalidLink();
+        token = row.retry_token;
+      }
     } else {
-      if (row.code_digest !== codeDigest) throw invalidLink();
-      token = row.retry_token;
+      // Fallback when Supabase strips redirect_to and lands on /?code=... without flow param
+      const { rows: candidates } = await db.query(`SELECT f.* FROM private.password_recovery_flows f
+        JOIN public.profiles p ON p.id = f.user_id JOIN auth.users a ON a.id = p.id
+        WHERE f.expires_at > now() AND p.is_active AND lower(a.email) = f.email
+        ORDER BY f.expires_at DESC LIMIT 10 FOR UPDATE OF f`);
+
+      for (const cand of candidates) {
+        if (!cand.verifier && cand.code_digest === codeDigest) {
+          row = cand;
+          token = cand.retry_token;
+          break;
+        }
+        if (cand.verifier) {
+          const exchange = await authRequest("token?grant_type=pkce", { auth_code: code, code_verifier: cand.verifier });
+          if (exchange.status >= 500) throw new RecoveryError("The recovery service is unavailable. Please try again.", 503);
+          if (exchange.ok) {
+            const session = await exchange.json();
+            if (session.access_token && session.user?.id === cand.user_id && session.user.email?.toLowerCase() === cand.email) {
+              row = cand;
+              token = session.access_token;
+              await db.query(`UPDATE private.password_recovery_flows SET verifier = NULL, code_digest = $2, retry_token = $3,
+                expires_at = least(expires_at, now() + interval '5 minutes') WHERE id = $1`, [cand.id, codeDigest, token]);
+              break;
+            }
+          }
+        }
+      }
+      if (!row || !token) throw invalidLink();
     }
 
-    const updated = await authRequest("user", { password }, token).catch(() => null);
+    const updated = await authRequest("user", { password }, token!).catch(() => null);
     if (!updated || updated.status >= 500) return new RecoveryError("Could not confirm the password update. Try again shortly.", 503);
     if (updated.status === 401 || updated.status === 403) return invalidLink();
     if (!updated.ok) {
       const reason = await updated.json().catch(() => ({}));
       return new RecoveryError(reason.code === "same_password" ? "Choose a password different from your current one." : "That password was not accepted. Try a stronger password.", 422);
     }
-    await db.query("DELETE FROM private.password_recovery_flows WHERE id = $1", [flow]);
+    await db.query("DELETE FROM private.password_recovery_flows WHERE id = $1", [row.id]);
     return row.user_id as string;
   });
   if (result instanceof RecoveryError) throw result;

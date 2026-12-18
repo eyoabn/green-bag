@@ -154,6 +154,33 @@ function buildSmartResponse(
 ): { reply: string; suggestedActions: SuggestedAction[] } {
   const q = message.toLowerCase();
 
+  // 0. Greetings & conversational check-ins
+  if (/^(hey|hi|hello|hola|selam|salam|akkam|good\s*(morning|afternoon|evening)|are you (there|here)|you there|anyone there|testing|test)[\s!?.]*$/i.test(q.trim())) {
+    const greetings: Record<Lang, string> = {
+      en: ctx.signedIn
+        ? `Hey ${ctx.fullName?.split(" ")[0] || "there"}! Yes, I'm right here and ready to help. You can ask me about your orders, remaining balances, how to design custom packaging, or anything else on the site.`
+        : "Hey! Yes, I'm here and ready to help. Ask me how to design custom packaging, why the catalog is showcase-only, or sign in to check your live order status.",
+      am: ctx.signedIn
+        ? `ሰላም ${ctx.fullName?.split(" ")[0] || ""}! አዎ እዚህ ነኝ። ስለ ትዕዛዝዎ ሁኔታ፣ ቀሪ ክፍያ፣ ዲዛይን ስቱዲዮ ወይም ስለ ማንኛውም ነገር ይጠይቁኝ።`
+        : "ሰላም! አዎ እዚህ ነኝ። ስለ ዲዛይን ስቱዲዮ፣ ስለ ካታሎጉ ወይም ስለ ትዕዛዝ አሰራር ማንኛውንም ጥያቄ ይጠይቁኝ።",
+      om: ctx.signedIn
+        ? `Akkam ${ctx.fullName?.split(" ")[0] || ""}! Eeyyee, asuma jira. Waa'ee haala ajaja keessanii, kaffaltii hafe ykn Istudiyoo Dizaayinii na gaafachuu dandeessu.`
+        : "Akkam! Eeyyee, asuma jira. Waa'ee Istudiyoo Dizaayinii, kaataaloogii ykn adeemsa ajajaa waan barbaaddan na gaafadhaa.",
+    };
+    return {
+      reply: greetings[lang],
+      suggestedActions: ctx.signedIn
+        ? [
+            { label: lang === "am" ? "ትዕዛዞቼ" : lang === "om" ? "Ajaja Koo" : "My Orders", href: "/dashboard/orders" },
+            { label: lang === "am" ? "ዲዛይን ስቱዲዮ" : lang === "om" ? "Istudiyoo Dizaayinii" : "Design Studio", href: "/design-submission" },
+          ]
+        : [
+            { label: lang === "am" ? "ዲዛይን ስቱዲዮ" : lang === "om" ? "Istudiyoo Dizaayinii" : "Design Studio", href: "/design-submission" },
+            { label: lang === "am" ? "ይግቡ" : lang === "om" ? "Seeni" : "Sign In", href: "/login" },
+          ],
+    };
+  }
+
   // 1. Live Order / Design Tracking questions ("where is my order", "my order", "status", "track", "balance", "payment")
   if (/(where|order|track|status|my design|balance|outstanding|paid|payment|receipt|arn-|ትዕዛዜ|የት|ሁኔታ|ክፍያ|ajaja koo|eessa|haala|kaffaltii)/.test(q)) {
     if (!ctx.signedIn) {
@@ -324,61 +351,83 @@ export async function POST(request: NextRequest) {
 
   const { message, lang, currentPath, history = [] } = parsed.data;
   const liveContext = await fetchLiveUserContext();
-  const geminiKey = process.env.GEMINI_API_KEY?.trim();
+  const geminiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY)?.trim();
 
   if (geminiKey) {
-    try {
-      const langInstruction =
-        lang === "am"
-          ? "Respond in natural, accurate Amharic."
-          : lang === "om"
-          ? "Respond in natural, accurate Afaan Oromo."
-          : "Respond in clear, concise English.";
+    const langInstruction =
+      lang === "am"
+        ? "Respond in natural, accurate Amharic."
+        : lang === "om"
+        ? "Respond in natural, accurate Afaan Oromo."
+        : "Respond in clear, concise, friendly English.";
 
-      const contextJson = JSON.stringify(liveContext);
-      const contents = [
-        ...history.map((h) => ({
-          role: h.role === "assistant" ? "model" : "user",
-          parts: [{ text: h.content }],
-        })),
-        {
-          role: "user",
-          parts: [
-            {
-              text: `${langInstruction}\nCurrent page: ${currentPath || "unknown"}\nLIVE_USER_CONTEXT: ${contextJson}\n\nUser Question: ${message}`,
-            },
-          ],
-        },
-      ];
-
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-            contents,
-            generationConfig: { temperature: 0.35, maxOutputTokens: 600 },
-          }),
-        }
-      );
-
-      if (res.ok) {
-        const data = await res.json();
-        const text = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-        if (text) {
-          const fallback = buildSmartResponse(message, lang, liveContext);
-          return NextResponse.json({
-            success: true,
-            reply: text,
-            suggestedActions: fallback.suggestedActions,
-            provider: "gemini",
-          });
-        }
+    // Normalize history so it strictly alternates user -> model and starts with user
+    const cleanHistory: Array<{ role: "user" | "model"; parts: Array<{ text: string }> }> = [];
+    for (const h of history) {
+      const role = h.role === "assistant" ? "model" : "user";
+      const text = h.content.trim();
+      if (!text) continue;
+      if (cleanHistory.length === 0 && role === "model") continue;
+      if (cleanHistory.length > 0 && cleanHistory[cleanHistory.length - 1].role === role) {
+        cleanHistory[cleanHistory.length - 1].parts[0].text += `\n${text}`;
+      } else {
+        cleanHistory.push({ role, parts: [{ text }] });
       }
-    } catch (err) {
-      console.error("Gemini assistant fallback triggered:", err);
+    }
+    // Ensure last history item isn't 'user' before appending the new 'user' turn
+    if (cleanHistory.length > 0 && cleanHistory[cleanHistory.length - 1].role === "user") {
+      cleanHistory.pop();
+    }
+
+    const contents = [
+      ...cleanHistory,
+      {
+        role: "user" as const,
+        parts: [
+          {
+            text: `${langInstruction}\nCurrent page: ${currentPath || "unknown"}\nLIVE_USER_CONTEXT: ${JSON.stringify(liveContext)}\n\nUser Message: ${message}`,
+          },
+        ],
+      },
+    ];
+
+    const models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"];
+    for (const model of models) {
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+              contents,
+              generationConfig: { temperature: 0.45, maxOutputTokens: 700 },
+            }),
+            signal: AbortSignal.timeout(12000),
+          }
+        );
+
+        if (res.ok) {
+          const data = await res.json();
+          const text = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+          if (text) {
+            const fallback = buildSmartResponse(message, lang, liveContext);
+            return NextResponse.json({
+              success: true,
+              reply: text,
+              suggestedActions: fallback.suggestedActions,
+              provider: "gemini",
+              model,
+            });
+          }
+        } else {
+          const errBody = await res.text().catch(() => "");
+          console.warn(`Gemini ${model} failed (${res.status}):`, errBody.slice(0, 200));
+        }
+      } catch (err) {
+        console.warn(`Gemini ${model} request error:`, err);
+      }
     }
   }
 

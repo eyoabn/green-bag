@@ -17,7 +17,7 @@ function ResetForm() {
   const [finished, setFinished] = useState(false);
   const [expired, setExpired] = useState(false);
   const [error, setError] = useState("");
-  const hasLink = isValidUUID(flow) && !!code && code.length <= 512 && !params.has("error") && !expired;
+  const hasLink = (!flow || isValidUUID(flow)) && !!code && code.length <= 512 && !params.has("error") && !expired;
 
   useEffect(() => {
     // Retire legacy implicit links without letting any browser auth client import them.

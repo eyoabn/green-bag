@@ -129,8 +129,8 @@ export default function AdminSettingsPage() {
   // Full Design Studio Configuration
   const [studioConfig, setStudioConfig] = useState<StudioConfig>(DEFAULT_STUDIO_CONFIG);
   const [studioSubTab, setStudioSubTab] = useState<
-    "presets" | "gsm" | "handles" | "finishes" | "colors" | "quantities" | "turnaround" | "headings"
-  >("presets");
+    "listings" | "presets" | "gsm" | "handles" | "finishes" | "colors" | "quantities" | "turnaround" | "corrugated" | "safety" | "headings" | "ui_ux"
+  >("listings");
 
   // Async States
   const [isLoading, setIsLoading] = useState(true);
@@ -1201,6 +1201,58 @@ export default function AdminSettingsPage() {
                   <PenTool size={14} />
                   <span>8. Studio Headings & Copy</span>
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => setStudioSubTab("listings")}
+                  className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shrink-0 ${
+                    studioSubTab === "listings"
+                      ? "bg-[#1E3B2E] text-white shadow-xs"
+                      : "text-stone-600 hover:bg-stone-100"
+                  }`}
+                >
+                  <Package size={14} />
+                  <span>0. Product Listings</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setStudioSubTab("corrugated")}
+                  className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shrink-0 ${
+                    studioSubTab === "corrugated"
+                      ? "bg-[#1E3B2E] text-white shadow-xs"
+                      : "text-stone-600 hover:bg-stone-100"
+                  }`}
+                >
+                  <Layers size={14} />
+                  <span>9. Corrugated Box Pricing</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setStudioSubTab("safety")}
+                  className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shrink-0 ${
+                    studioSubTab === "safety"
+                      ? "bg-[#1E3B2E] text-white shadow-xs"
+                      : "text-stone-600 hover:bg-stone-100"
+                  }`}
+                >
+                  <ShieldCheck size={14} />
+                  <span>10. Safety Box Pricing</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setStudioSubTab("ui_ux")}
+                  className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shrink-0 ${
+                    studioSubTab === "ui_ux"
+                      ? "bg-[#1E3B2E] text-white shadow-xs"
+                      : "text-stone-600 hover:bg-stone-100"
+                  }`}
+                >
+                  <SlidersHorizontal size={14} />
+                  <span>11. UI & UX Controls</span>
+                </button>
               </div>
 
               {/* Subtab 1: Bag Dimensions & Presets */}
@@ -1505,6 +1557,522 @@ export default function AdminSettingsPage() {
                         </div>
                       ))}
                     </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Subtab 0: Product Type Listings */}
+              {studioSubTab === "listings" && (
+                <div className="bg-white rounded-3xl border border-stone-200/90 p-6 sm:p-8 shadow-xs space-y-5">
+                  <div className="border-b border-stone-100 pb-3">
+                    <h3 className="font-serif text-base font-bold text-stone-900 flex items-center gap-2">
+                      <Package size={16} className="text-[#8C4B31]" />
+                      <span>Design Studio Product Listings</span>
+                    </h3>
+                    <p className="text-xs text-stone-500 mt-0.5">
+                      Enable, disable, rename, or customize descriptions for each packaging category shown in the Design Studio.
+                    </p>
+                  </div>
+
+                  <div className="space-y-4">
+                    {studioConfig.product_types.map((pt, idx) => (
+                      <div key={pt.id} className="p-4 rounded-2xl border border-stone-200 bg-[#FAF7F2]/60 space-y-3">
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded-full bg-stone-200 text-stone-700">
+                              {pt.id}
+                            </span>
+                            <span className="font-bold text-sm text-stone-900">{pt.name}</span>
+                          </div>
+                          <label className="inline-flex items-center gap-2 text-xs font-bold text-stone-700 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={pt.enabled !== false}
+                              onChange={(e) => {
+                                const next = [...studioConfig.product_types];
+                                next[idx] = { ...next[idx], enabled: e.target.checked };
+                                setStudioConfig((prev) => ({ ...prev, product_types: next }));
+                              }}
+                              className="w-4 h-4 accent-[#1E3B2E]"
+                            />
+                            <span>Listed in Studio</span>
+                          </label>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <div>
+                            <label className="text-[11px] font-bold text-stone-600 block mb-1">English Label</label>
+                            <input
+                              type="text"
+                              value={pt.name}
+                              onChange={(e) => {
+                                const next = [...studioConfig.product_types];
+                                next[idx] = { ...next[idx], name: e.target.value };
+                                setStudioConfig((prev) => ({ ...prev, product_types: next }));
+                              }}
+                              className="w-full border border-stone-200 rounded-xl p-2 bg-white text-xs text-stone-900"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[11px] font-bold text-stone-600 block mb-1">Amharic Label (አማርኛ)</label>
+                            <input
+                              type="text"
+                              value={pt.name_am || ""}
+                              onChange={(e) => {
+                                const next = [...studioConfig.product_types];
+                                next[idx] = { ...next[idx], name_am: e.target.value };
+                                setStudioConfig((prev) => ({ ...prev, product_types: next }));
+                              }}
+                              className="w-full border border-stone-200 rounded-xl p-2 bg-white text-xs text-stone-900"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[11px] font-bold text-stone-600 block mb-1">Afaan Oromo Label</label>
+                            <input
+                              type="text"
+                              value={pt.name_om || ""}
+                              onChange={(e) => {
+                                const next = [...studioConfig.product_types];
+                                next[idx] = { ...next[idx], name_om: e.target.value };
+                                setStudioConfig((prev) => ({ ...prev, product_types: next }));
+                              }}
+                              className="w-full border border-stone-200 rounded-xl p-2 bg-white text-xs text-stone-900"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <div className="sm:col-span-2">
+                            <label className="text-[11px] font-bold text-stone-600 block mb-1">Description</label>
+                            <input
+                              type="text"
+                              value={pt.description}
+                              onChange={(e) => {
+                                const next = [...studioConfig.product_types];
+                                next[idx] = { ...next[idx], description: e.target.value };
+                                setStudioConfig((prev) => ({ ...prev, product_types: next }));
+                              }}
+                              className="w-full border border-stone-200 rounded-xl p-2 bg-white text-xs text-stone-900"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[11px] font-bold text-stone-600 block mb-1">Badge</label>
+                            <input
+                              type="text"
+                              value={pt.badge || ""}
+                              onChange={(e) => {
+                                const next = [...studioConfig.product_types];
+                                next[idx] = { ...next[idx], badge: e.target.value };
+                                setStudioConfig((prev) => ({ ...prev, product_types: next }));
+                              }}
+                              className="w-full border border-stone-200 rounded-xl p-2 bg-white text-xs text-stone-900"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Subtab 9: Corrugated Box Options & Pricing */}
+              {studioSubTab === "corrugated" && (
+                <div className="bg-white rounded-3xl border border-stone-200/90 p-6 sm:p-8 shadow-xs space-y-6">
+                  <div className="border-b border-stone-100 pb-3 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="font-serif text-base font-bold text-stone-900">Corrugated Box Options & Pricing</h3>
+                      <p className="text-xs text-stone-500 mt-0.5">Control base unit price, flute grade surcharges, closure options, and dimension limits.</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <label className="text-xs font-bold text-stone-700">Base Unit Price (ETB):</label>
+                      <input
+                        type="number"
+                        min={1}
+                        step="0.5"
+                        value={studioConfig.corrugated_config.baseUnitPrice}
+                        onChange={(e) => {
+                          const val = Math.max(1, Number(e.target.value) || 0);
+                          setStudioConfig((prev) => ({
+                            ...prev,
+                            corrugated_config: { ...prev.corrugated_config, baseUnitPrice: val },
+                          }));
+                        }}
+                        className="w-24 border border-stone-200 rounded-xl p-2 bg-[#FAF7F2] text-xs font-mono font-bold text-stone-900"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-3">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-stone-600">Flute Grades & Surcharges</h4>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {studioConfig.corrugated_config.flute_options.map((flute, idx) => (
+                        <div key={flute.id} className="p-3.5 rounded-2xl border border-stone-200 bg-[#FAF7F2]/60 space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-xs text-stone-900">{flute.id} Flute</span>
+                            <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-stone-600 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={flute.enabled !== false}
+                                onChange={(e) => {
+                                  const next = [...studioConfig.corrugated_config.flute_options];
+                                  next[idx] = { ...next[idx], enabled: e.target.checked };
+                                  setStudioConfig((prev) => ({
+                                    ...prev,
+                                    corrugated_config: { ...prev.corrugated_config, flute_options: next },
+                                  }));
+                                }}
+                                className="accent-[#1E3B2E]"
+                              />
+                              <span>Enabled</span>
+                            </label>
+                          </div>
+                          <div className="grid grid-cols-3 gap-2">
+                            <input
+                              type="text"
+                              value={flute.label}
+                              onChange={(e) => {
+                                const next = [...studioConfig.corrugated_config.flute_options];
+                                next[idx] = { ...next[idx], label: e.target.value };
+                                setStudioConfig((prev) => ({
+                                  ...prev,
+                                  corrugated_config: { ...prev.corrugated_config, flute_options: next },
+                                }));
+                              }}
+                              className="col-span-2 border border-stone-200 rounded-xl p-2 bg-white text-xs text-stone-900"
+                            />
+                            <input
+                              type="number"
+                              step="0.5"
+                              value={flute.costDelta}
+                              onChange={(e) => {
+                                const next = [...studioConfig.corrugated_config.flute_options];
+                                next[idx] = { ...next[idx], costDelta: Number(e.target.value) || 0 };
+                                setStudioConfig((prev) => ({
+                                  ...prev,
+                                  corrugated_config: { ...prev.corrugated_config, flute_options: next },
+                                }));
+                              }}
+                              className="border border-stone-200 rounded-xl p-2 bg-white text-xs font-mono text-stone-900"
+                              title="Cost delta (ETB)"
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-3">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-stone-600">Closure Types & Surcharges</h4>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      {studioConfig.corrugated_config.closure_options.map((cl, idx) => (
+                        <div key={cl.id} className="p-3.5 rounded-2xl border border-stone-200 bg-[#FAF7F2]/60 space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-xs text-stone-900">{cl.id}</span>
+                            <input
+                              type="checkbox"
+                              checked={cl.enabled !== false}
+                              onChange={(e) => {
+                                const next = [...studioConfig.corrugated_config.closure_options];
+                                next[idx] = { ...next[idx], enabled: e.target.checked };
+                                setStudioConfig((prev) => ({
+                                  ...prev,
+                                  corrugated_config: { ...prev.corrugated_config, closure_options: next },
+                                }));
+                              }}
+                              className="accent-[#1E3B2E]"
+                            />
+                          </div>
+                          <input
+                            type="number"
+                            step="0.5"
+                            value={cl.costDelta}
+                            onChange={(e) => {
+                              const next = [...studioConfig.corrugated_config.closure_options];
+                              next[idx] = { ...next[idx], costDelta: Number(e.target.value) || 0 };
+                              setStudioConfig((prev) => ({
+                                ...prev,
+                                corrugated_config: { ...prev.corrugated_config, closure_options: next },
+                              }));
+                            }}
+                            className="w-full border border-stone-200 rounded-xl p-2 bg-white text-xs font-mono text-stone-900"
+                            title="Closure cost delta (ETB)"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Subtab 10: Safety Box Options & Pricing */}
+              {studioSubTab === "safety" && (
+                <div className="bg-white rounded-3xl border border-stone-200/90 p-6 sm:p-8 shadow-xs space-y-6">
+                  <div className="border-b border-stone-100 pb-3">
+                    <h3 className="font-serif text-base font-bold text-stone-900">Safety Box Capacities, Quantities & Pricing</h3>
+                    <p className="text-xs text-stone-500 mt-0.5">Configure unit prices per capacity and volume discount multipliers.</p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {studioConfig.safety_box_config.capacity_options.map((cap, idx) => (
+                      <div key={cap.id} className="p-4 rounded-2xl border border-stone-200 bg-[#FAF7F2]/60 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-xs text-stone-900">{cap.id}</span>
+                          <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-stone-600 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={cap.enabled !== false}
+                              onChange={(e) => {
+                                const next = [...studioConfig.safety_box_config.capacity_options];
+                                next[idx] = { ...next[idx], enabled: e.target.checked };
+                                setStudioConfig((prev) => ({
+                                  ...prev,
+                                  safety_box_config: { ...prev.safety_box_config, capacity_options: next },
+                                }));
+                              }}
+                              className="accent-[#1E3B2E]"
+                            />
+                            <span>Enabled</span>
+                          </label>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="text-[10px] font-bold text-stone-500 block">Label</label>
+                            <input
+                              type="text"
+                              value={cap.label}
+                              onChange={(e) => {
+                                const next = [...studioConfig.safety_box_config.capacity_options];
+                                next[idx] = { ...next[idx], label: e.target.value };
+                                setStudioConfig((prev) => ({
+                                  ...prev,
+                                  safety_box_config: { ...prev.safety_box_config, capacity_options: next },
+                                }));
+                              }}
+                              className="w-full border border-stone-200 rounded-xl p-2 bg-white text-xs text-stone-900"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] font-bold text-stone-500 block">Unit Price (ETB)</label>
+                            <input
+                              type="number"
+                              min={1}
+                              step="0.5"
+                              value={cap.unitPrice}
+                              onChange={(e) => {
+                                const next = [...studioConfig.safety_box_config.capacity_options];
+                                next[idx] = { ...next[idx], unitPrice: Math.max(1, Number(e.target.value) || 0) };
+                                setStudioConfig((prev) => ({
+                                  ...prev,
+                                  safety_box_config: { ...prev.safety_box_config, capacity_options: next },
+                                }));
+                              }}
+                              className="w-full border border-stone-200 rounded-xl p-2 bg-white text-xs font-mono font-bold text-stone-900"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="space-y-2">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-stone-600">Safety Box Batch Quantities & Multipliers</h4>
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                      {studioConfig.safety_box_config.quantity_options.map((qty, idx) => (
+                        <div key={qty.count} className="p-3 rounded-2xl border border-stone-200 bg-[#FAF7F2]/60 space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-xs text-stone-900">{qty.label}</span>
+                            <input
+                              type="checkbox"
+                              checked={qty.enabled !== false}
+                              onChange={(e) => {
+                                const next = [...studioConfig.safety_box_config.quantity_options];
+                                next[idx] = { ...next[idx], enabled: e.target.checked };
+                                setStudioConfig((prev) => ({
+                                  ...prev,
+                                  safety_box_config: { ...prev.safety_box_config, quantity_options: next },
+                                }));
+                              }}
+                              className="accent-[#1E3B2E]"
+                            />
+                          </div>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min={0.1}
+                            max={2}
+                            value={qty.discountMultiplier}
+                            onChange={(e) => {
+                              const next = [...studioConfig.safety_box_config.quantity_options];
+                              next[idx] = { ...next[idx], discountMultiplier: Math.max(0.1, Number(e.target.value) || 1) };
+                              setStudioConfig((prev) => ({
+                                ...prev,
+                                safety_box_config: { ...prev.safety_box_config, quantity_options: next },
+                              }));
+                            }}
+                            className="w-full border border-stone-200 rounded-xl p-1.5 bg-white text-xs font-mono text-stone-900"
+                            title="Price multiplier (e.g. 0.85 = 15% bulk discount)"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Subtab 11: UI & UX Flexibility Controls */}
+              {studioSubTab === "ui_ux" && (
+                <div className="bg-white rounded-3xl border border-stone-200/90 p-6 sm:p-8 shadow-xs space-y-6">
+                  <div className="border-b border-stone-100 pb-3">
+                    <h3 className="font-serif text-base font-bold text-stone-900 flex items-center gap-2">
+                      <SlidersHorizontal size={16} className="text-[#8C4B31]" />
+                      <span>Design Studio UI & UX Customization</span>
+                    </h3>
+                    <p className="text-xs text-stone-500 mt-0.5">
+                      Customize the Design Studio layout, default product type, theme colors, and interactive feature visibility.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div>
+                      <label className="text-xs font-bold text-stone-700 block mb-1">Default Product Type</label>
+                      <select
+                        value={studioConfig.ui_ux.defaultProductType}
+                        onChange={(e) =>
+                          setStudioConfig((prev) => ({
+                            ...prev,
+                            ui_ux: { ...prev.ui_ux, defaultProductType: e.target.value as any },
+                          }))
+                        }
+                        className="w-full border border-stone-200 rounded-xl p-2.5 bg-[#FAF7F2] text-xs font-semibold text-stone-900"
+                      >
+                        <option value="paper_bag">Paper Bags</option>
+                        <option value="corrugated_box">Corrugated Boxes</option>
+                        <option value="safety_box">Safety Boxes</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="text-xs font-bold text-stone-700 block mb-1">Layout Mode</label>
+                      <select
+                        value={studioConfig.ui_ux.layoutStyle}
+                        onChange={(e) =>
+                          setStudioConfig((prev) => ({
+                            ...prev,
+                            ui_ux: { ...prev.ui_ux, layoutStyle: e.target.value as any },
+                          }))
+                        }
+                        className="w-full border border-stone-200 rounded-xl p-2.5 bg-[#FAF7F2] text-xs font-semibold text-stone-900"
+                      >
+                        <option value="guided">Guided Step-by-Step</option>
+                        <option value="split">Split Workbench</option>
+                        <option value="compact">Compact Express</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="text-xs font-bold text-stone-700 block mb-1">Primary Accent Color</label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="color"
+                          value={studioConfig.ui_ux.accentColor}
+                          onChange={(e) =>
+                            setStudioConfig((prev) => ({
+                              ...prev,
+                              ui_ux: { ...prev.ui_ux, accentColor: e.target.value },
+                            }))
+                          }
+                          className="w-10 h-10 rounded-xl border border-stone-200 cursor-pointer"
+                        />
+                        <input
+                          type="text"
+                          value={studioConfig.ui_ux.accentColor}
+                          onChange={(e) =>
+                            setStudioConfig((prev) => ({
+                              ...prev,
+                              ui_ux: { ...prev.ui_ux, accentColor: e.target.value },
+                            }))
+                          }
+                          className="flex-1 border border-stone-200 rounded-xl p-2 bg-[#FAF7F2] text-xs font-mono text-stone-900"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="text-xs font-bold text-stone-700 block mb-1">Secondary Highlight Color</label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="color"
+                          value={studioConfig.ui_ux.secondaryColor}
+                          onChange={(e) =>
+                            setStudioConfig((prev) => ({
+                              ...prev,
+                              ui_ux: { ...prev.ui_ux, secondaryColor: e.target.value },
+                            }))
+                          }
+                          className="w-10 h-10 rounded-xl border border-stone-200 cursor-pointer"
+                        />
+                        <input
+                          type="text"
+                          value={studioConfig.ui_ux.secondaryColor}
+                          onChange={(e) =>
+                            setStudioConfig((prev) => ({
+                              ...prev,
+                              ui_ux: { ...prev.ui_ux, secondaryColor: e.target.value },
+                            }))
+                          }
+                          className="flex-1 border border-stone-200 rounded-xl p-2 bg-[#FAF7F2] text-xs font-mono text-stone-900"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {(
+                      [
+                        { key: "showLivePreview", label: "Show Live 3D / Structural Preview" },
+                        { key: "showPriceEstimate", label: "Show Estimated Price Calculator" },
+                        { key: "showPriceBreakdown", label: "Show Itemized Unit Cost Breakdown" },
+                        { key: "allowCustomDimensions", label: "Allow Custom Millimeter/CM Dimensions" },
+                        { key: "allowArtworkUpload", label: "Allow Artwork & CAD File Upload" },
+                        { key: "allowUrgentTurnaround", label: "Allow Rush / Express Turnaround" },
+                      ] as const
+                    ).map((toggle) => (
+                      <label
+                        key={toggle.key}
+                        className="flex items-center justify-between gap-3 p-3.5 rounded-2xl border border-stone-200 bg-[#FAF7F2]/60 cursor-pointer"
+                      >
+                        <span className="text-xs font-bold text-stone-800">{toggle.label}</span>
+                        <input
+                          type="checkbox"
+                          checked={studioConfig.ui_ux[toggle.key]}
+                          onChange={(e) =>
+                            setStudioConfig((prev) => ({
+                              ...prev,
+                              ui_ux: { ...prev.ui_ux, [toggle.key]: e.target.checked },
+                            }))
+                          }
+                          className="w-4 h-4 accent-[#1E3B2E]"
+                        />
+                      </label>
+                    ))}
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-bold text-stone-700 block mb-1">
+                      Custom Customer Guidance Banner (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={studioConfig.ui_ux.customHelpTip}
+                      onChange={(e) =>
+                        setStudioConfig((prev) => ({
+                          ...prev,
+                          ui_ux: { ...prev.ui_ux, customHelpTip: e.target.value },
+                        }))
+                      }
+                      placeholder="e.g., Need help choosing GSM? Click the Help & AI button at the bottom right!"
+                      className="w-full border border-stone-200 rounded-xl p-2.5 bg-[#FAF7F2] text-xs text-stone-900"
+                    />
                   </div>
                 </div>
               )}
@@ -2580,6 +3148,522 @@ export default function AdminSettingsPage() {
                         />
                       </div>
                     </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Subtab 0: Product Type Listings */}
+              {studioSubTab === "listings" && (
+                <div className="bg-white rounded-3xl border border-stone-200/90 p-6 sm:p-8 shadow-xs space-y-5">
+                  <div className="border-b border-stone-100 pb-3">
+                    <h3 className="font-serif text-base font-bold text-stone-900 flex items-center gap-2">
+                      <Package size={16} className="text-[#8C4B31]" />
+                      <span>Design Studio Product Listings</span>
+                    </h3>
+                    <p className="text-xs text-stone-500 mt-0.5">
+                      Enable, disable, rename, or customize descriptions for each packaging category shown in the Design Studio.
+                    </p>
+                  </div>
+
+                  <div className="space-y-4">
+                    {studioConfig.product_types.map((pt, idx) => (
+                      <div key={pt.id} className="p-4 rounded-2xl border border-stone-200 bg-[#FAF7F2]/60 space-y-3">
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded-full bg-stone-200 text-stone-700">
+                              {pt.id}
+                            </span>
+                            <span className="font-bold text-sm text-stone-900">{pt.name}</span>
+                          </div>
+                          <label className="inline-flex items-center gap-2 text-xs font-bold text-stone-700 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={pt.enabled !== false}
+                              onChange={(e) => {
+                                const next = [...studioConfig.product_types];
+                                next[idx] = { ...next[idx], enabled: e.target.checked };
+                                setStudioConfig((prev) => ({ ...prev, product_types: next }));
+                              }}
+                              className="w-4 h-4 accent-[#1E3B2E]"
+                            />
+                            <span>Listed in Studio</span>
+                          </label>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <div>
+                            <label className="text-[11px] font-bold text-stone-600 block mb-1">English Label</label>
+                            <input
+                              type="text"
+                              value={pt.name}
+                              onChange={(e) => {
+                                const next = [...studioConfig.product_types];
+                                next[idx] = { ...next[idx], name: e.target.value };
+                                setStudioConfig((prev) => ({ ...prev, product_types: next }));
+                              }}
+                              className="w-full border border-stone-200 rounded-xl p-2 bg-white text-xs text-stone-900"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[11px] font-bold text-stone-600 block mb-1">Amharic Label (አማርኛ)</label>
+                            <input
+                              type="text"
+                              value={pt.name_am || ""}
+                              onChange={(e) => {
+                                const next = [...studioConfig.product_types];
+                                next[idx] = { ...next[idx], name_am: e.target.value };
+                                setStudioConfig((prev) => ({ ...prev, product_types: next }));
+                              }}
+                              className="w-full border border-stone-200 rounded-xl p-2 bg-white text-xs text-stone-900"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[11px] font-bold text-stone-600 block mb-1">Afaan Oromo Label</label>
+                            <input
+                              type="text"
+                              value={pt.name_om || ""}
+                              onChange={(e) => {
+                                const next = [...studioConfig.product_types];
+                                next[idx] = { ...next[idx], name_om: e.target.value };
+                                setStudioConfig((prev) => ({ ...prev, product_types: next }));
+                              }}
+                              className="w-full border border-stone-200 rounded-xl p-2 bg-white text-xs text-stone-900"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <div className="sm:col-span-2">
+                            <label className="text-[11px] font-bold text-stone-600 block mb-1">Description</label>
+                            <input
+                              type="text"
+                              value={pt.description}
+                              onChange={(e) => {
+                                const next = [...studioConfig.product_types];
+                                next[idx] = { ...next[idx], description: e.target.value };
+                                setStudioConfig((prev) => ({ ...prev, product_types: next }));
+                              }}
+                              className="w-full border border-stone-200 rounded-xl p-2 bg-white text-xs text-stone-900"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[11px] font-bold text-stone-600 block mb-1">Badge</label>
+                            <input
+                              type="text"
+                              value={pt.badge || ""}
+                              onChange={(e) => {
+                                const next = [...studioConfig.product_types];
+                                next[idx] = { ...next[idx], badge: e.target.value };
+                                setStudioConfig((prev) => ({ ...prev, product_types: next }));
+                              }}
+                              className="w-full border border-stone-200 rounded-xl p-2 bg-white text-xs text-stone-900"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Subtab 9: Corrugated Box Options & Pricing */}
+              {studioSubTab === "corrugated" && (
+                <div className="bg-white rounded-3xl border border-stone-200/90 p-6 sm:p-8 shadow-xs space-y-6">
+                  <div className="border-b border-stone-100 pb-3 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="font-serif text-base font-bold text-stone-900">Corrugated Box Options & Pricing</h3>
+                      <p className="text-xs text-stone-500 mt-0.5">Control base unit price, flute grade surcharges, closure options, and dimension limits.</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <label className="text-xs font-bold text-stone-700">Base Unit Price (ETB):</label>
+                      <input
+                        type="number"
+                        min={1}
+                        step="0.5"
+                        value={studioConfig.corrugated_config.baseUnitPrice}
+                        onChange={(e) => {
+                          const val = Math.max(1, Number(e.target.value) || 0);
+                          setStudioConfig((prev) => ({
+                            ...prev,
+                            corrugated_config: { ...prev.corrugated_config, baseUnitPrice: val },
+                          }));
+                        }}
+                        className="w-24 border border-stone-200 rounded-xl p-2 bg-[#FAF7F2] text-xs font-mono font-bold text-stone-900"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-3">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-stone-600">Flute Grades & Surcharges</h4>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {studioConfig.corrugated_config.flute_options.map((flute, idx) => (
+                        <div key={flute.id} className="p-3.5 rounded-2xl border border-stone-200 bg-[#FAF7F2]/60 space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-xs text-stone-900">{flute.id} Flute</span>
+                            <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-stone-600 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={flute.enabled !== false}
+                                onChange={(e) => {
+                                  const next = [...studioConfig.corrugated_config.flute_options];
+                                  next[idx] = { ...next[idx], enabled: e.target.checked };
+                                  setStudioConfig((prev) => ({
+                                    ...prev,
+                                    corrugated_config: { ...prev.corrugated_config, flute_options: next },
+                                  }));
+                                }}
+                                className="accent-[#1E3B2E]"
+                              />
+                              <span>Enabled</span>
+                            </label>
+                          </div>
+                          <div className="grid grid-cols-3 gap-2">
+                            <input
+                              type="text"
+                              value={flute.label}
+                              onChange={(e) => {
+                                const next = [...studioConfig.corrugated_config.flute_options];
+                                next[idx] = { ...next[idx], label: e.target.value };
+                                setStudioConfig((prev) => ({
+                                  ...prev,
+                                  corrugated_config: { ...prev.corrugated_config, flute_options: next },
+                                }));
+                              }}
+                              className="col-span-2 border border-stone-200 rounded-xl p-2 bg-white text-xs text-stone-900"
+                            />
+                            <input
+                              type="number"
+                              step="0.5"
+                              value={flute.costDelta}
+                              onChange={(e) => {
+                                const next = [...studioConfig.corrugated_config.flute_options];
+                                next[idx] = { ...next[idx], costDelta: Number(e.target.value) || 0 };
+                                setStudioConfig((prev) => ({
+                                  ...prev,
+                                  corrugated_config: { ...prev.corrugated_config, flute_options: next },
+                                }));
+                              }}
+                              className="border border-stone-200 rounded-xl p-2 bg-white text-xs font-mono text-stone-900"
+                              title="Cost delta (ETB)"
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-3">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-stone-600">Closure Types & Surcharges</h4>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      {studioConfig.corrugated_config.closure_options.map((cl, idx) => (
+                        <div key={cl.id} className="p-3.5 rounded-2xl border border-stone-200 bg-[#FAF7F2]/60 space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-xs text-stone-900">{cl.id}</span>
+                            <input
+                              type="checkbox"
+                              checked={cl.enabled !== false}
+                              onChange={(e) => {
+                                const next = [...studioConfig.corrugated_config.closure_options];
+                                next[idx] = { ...next[idx], enabled: e.target.checked };
+                                setStudioConfig((prev) => ({
+                                  ...prev,
+                                  corrugated_config: { ...prev.corrugated_config, closure_options: next },
+                                }));
+                              }}
+                              className="accent-[#1E3B2E]"
+                            />
+                          </div>
+                          <input
+                            type="number"
+                            step="0.5"
+                            value={cl.costDelta}
+                            onChange={(e) => {
+                              const next = [...studioConfig.corrugated_config.closure_options];
+                              next[idx] = { ...next[idx], costDelta: Number(e.target.value) || 0 };
+                              setStudioConfig((prev) => ({
+                                ...prev,
+                                corrugated_config: { ...prev.corrugated_config, closure_options: next },
+                              }));
+                            }}
+                            className="w-full border border-stone-200 rounded-xl p-2 bg-white text-xs font-mono text-stone-900"
+                            title="Closure cost delta (ETB)"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Subtab 10: Safety Box Options & Pricing */}
+              {studioSubTab === "safety" && (
+                <div className="bg-white rounded-3xl border border-stone-200/90 p-6 sm:p-8 shadow-xs space-y-6">
+                  <div className="border-b border-stone-100 pb-3">
+                    <h3 className="font-serif text-base font-bold text-stone-900">Safety Box Capacities, Quantities & Pricing</h3>
+                    <p className="text-xs text-stone-500 mt-0.5">Configure unit prices per capacity and volume discount multipliers.</p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {studioConfig.safety_box_config.capacity_options.map((cap, idx) => (
+                      <div key={cap.id} className="p-4 rounded-2xl border border-stone-200 bg-[#FAF7F2]/60 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-xs text-stone-900">{cap.id}</span>
+                          <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-stone-600 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={cap.enabled !== false}
+                              onChange={(e) => {
+                                const next = [...studioConfig.safety_box_config.capacity_options];
+                                next[idx] = { ...next[idx], enabled: e.target.checked };
+                                setStudioConfig((prev) => ({
+                                  ...prev,
+                                  safety_box_config: { ...prev.safety_box_config, capacity_options: next },
+                                }));
+                              }}
+                              className="accent-[#1E3B2E]"
+                            />
+                            <span>Enabled</span>
+                          </label>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="text-[10px] font-bold text-stone-500 block">Label</label>
+                            <input
+                              type="text"
+                              value={cap.label}
+                              onChange={(e) => {
+                                const next = [...studioConfig.safety_box_config.capacity_options];
+                                next[idx] = { ...next[idx], label: e.target.value };
+                                setStudioConfig((prev) => ({
+                                  ...prev,
+                                  safety_box_config: { ...prev.safety_box_config, capacity_options: next },
+                                }));
+                              }}
+                              className="w-full border border-stone-200 rounded-xl p-2 bg-white text-xs text-stone-900"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] font-bold text-stone-500 block">Unit Price (ETB)</label>
+                            <input
+                              type="number"
+                              min={1}
+                              step="0.5"
+                              value={cap.unitPrice}
+                              onChange={(e) => {
+                                const next = [...studioConfig.safety_box_config.capacity_options];
+                                next[idx] = { ...next[idx], unitPrice: Math.max(1, Number(e.target.value) || 0) };
+                                setStudioConfig((prev) => ({
+                                  ...prev,
+                                  safety_box_config: { ...prev.safety_box_config, capacity_options: next },
+                                }));
+                              }}
+                              className="w-full border border-stone-200 rounded-xl p-2 bg-white text-xs font-mono font-bold text-stone-900"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="space-y-2">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-stone-600">Safety Box Batch Quantities & Multipliers</h4>
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                      {studioConfig.safety_box_config.quantity_options.map((qty, idx) => (
+                        <div key={qty.count} className="p-3 rounded-2xl border border-stone-200 bg-[#FAF7F2]/60 space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-xs text-stone-900">{qty.label}</span>
+                            <input
+                              type="checkbox"
+                              checked={qty.enabled !== false}
+                              onChange={(e) => {
+                                const next = [...studioConfig.safety_box_config.quantity_options];
+                                next[idx] = { ...next[idx], enabled: e.target.checked };
+                                setStudioConfig((prev) => ({
+                                  ...prev,
+                                  safety_box_config: { ...prev.safety_box_config, quantity_options: next },
+                                }));
+                              }}
+                              className="accent-[#1E3B2E]"
+                            />
+                          </div>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min={0.1}
+                            max={2}
+                            value={qty.discountMultiplier}
+                            onChange={(e) => {
+                              const next = [...studioConfig.safety_box_config.quantity_options];
+                              next[idx] = { ...next[idx], discountMultiplier: Math.max(0.1, Number(e.target.value) || 1) };
+                              setStudioConfig((prev) => ({
+                                ...prev,
+                                safety_box_config: { ...prev.safety_box_config, quantity_options: next },
+                              }));
+                            }}
+                            className="w-full border border-stone-200 rounded-xl p-1.5 bg-white text-xs font-mono text-stone-900"
+                            title="Price multiplier (e.g. 0.85 = 15% bulk discount)"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Subtab 11: UI & UX Flexibility Controls */}
+              {studioSubTab === "ui_ux" && (
+                <div className="bg-white rounded-3xl border border-stone-200/90 p-6 sm:p-8 shadow-xs space-y-6">
+                  <div className="border-b border-stone-100 pb-3">
+                    <h3 className="font-serif text-base font-bold text-stone-900 flex items-center gap-2">
+                      <SlidersHorizontal size={16} className="text-[#8C4B31]" />
+                      <span>Design Studio UI & UX Customization</span>
+                    </h3>
+                    <p className="text-xs text-stone-500 mt-0.5">
+                      Customize the Design Studio layout, default product type, theme colors, and interactive feature visibility.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div>
+                      <label className="text-xs font-bold text-stone-700 block mb-1">Default Product Type</label>
+                      <select
+                        value={studioConfig.ui_ux.defaultProductType}
+                        onChange={(e) =>
+                          setStudioConfig((prev) => ({
+                            ...prev,
+                            ui_ux: { ...prev.ui_ux, defaultProductType: e.target.value as any },
+                          }))
+                        }
+                        className="w-full border border-stone-200 rounded-xl p-2.5 bg-[#FAF7F2] text-xs font-semibold text-stone-900"
+                      >
+                        <option value="paper_bag">Paper Bags</option>
+                        <option value="corrugated_box">Corrugated Boxes</option>
+                        <option value="safety_box">Safety Boxes</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="text-xs font-bold text-stone-700 block mb-1">Layout Mode</label>
+                      <select
+                        value={studioConfig.ui_ux.layoutStyle}
+                        onChange={(e) =>
+                          setStudioConfig((prev) => ({
+                            ...prev,
+                            ui_ux: { ...prev.ui_ux, layoutStyle: e.target.value as any },
+                          }))
+                        }
+                        className="w-full border border-stone-200 rounded-xl p-2.5 bg-[#FAF7F2] text-xs font-semibold text-stone-900"
+                      >
+                        <option value="guided">Guided Step-by-Step</option>
+                        <option value="split">Split Workbench</option>
+                        <option value="compact">Compact Express</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="text-xs font-bold text-stone-700 block mb-1">Primary Accent Color</label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="color"
+                          value={studioConfig.ui_ux.accentColor}
+                          onChange={(e) =>
+                            setStudioConfig((prev) => ({
+                              ...prev,
+                              ui_ux: { ...prev.ui_ux, accentColor: e.target.value },
+                            }))
+                          }
+                          className="w-10 h-10 rounded-xl border border-stone-200 cursor-pointer"
+                        />
+                        <input
+                          type="text"
+                          value={studioConfig.ui_ux.accentColor}
+                          onChange={(e) =>
+                            setStudioConfig((prev) => ({
+                              ...prev,
+                              ui_ux: { ...prev.ui_ux, accentColor: e.target.value },
+                            }))
+                          }
+                          className="flex-1 border border-stone-200 rounded-xl p-2 bg-[#FAF7F2] text-xs font-mono text-stone-900"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="text-xs font-bold text-stone-700 block mb-1">Secondary Highlight Color</label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="color"
+                          value={studioConfig.ui_ux.secondaryColor}
+                          onChange={(e) =>
+                            setStudioConfig((prev) => ({
+                              ...prev,
+                              ui_ux: { ...prev.ui_ux, secondaryColor: e.target.value },
+                            }))
+                          }
+                          className="w-10 h-10 rounded-xl border border-stone-200 cursor-pointer"
+                        />
+                        <input
+                          type="text"
+                          value={studioConfig.ui_ux.secondaryColor}
+                          onChange={(e) =>
+                            setStudioConfig((prev) => ({
+                              ...prev,
+                              ui_ux: { ...prev.ui_ux, secondaryColor: e.target.value },
+                            }))
+                          }
+                          className="flex-1 border border-stone-200 rounded-xl p-2 bg-[#FAF7F2] text-xs font-mono text-stone-900"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {(
+                      [
+                        { key: "showLivePreview", label: "Show Live 3D / Structural Preview" },
+                        { key: "showPriceEstimate", label: "Show Estimated Price Calculator" },
+                        { key: "showPriceBreakdown", label: "Show Itemized Unit Cost Breakdown" },
+                        { key: "allowCustomDimensions", label: "Allow Custom Millimeter/CM Dimensions" },
+                        { key: "allowArtworkUpload", label: "Allow Artwork & CAD File Upload" },
+                        { key: "allowUrgentTurnaround", label: "Allow Rush / Express Turnaround" },
+                      ] as const
+                    ).map((toggle) => (
+                      <label
+                        key={toggle.key}
+                        className="flex items-center justify-between gap-3 p-3.5 rounded-2xl border border-stone-200 bg-[#FAF7F2]/60 cursor-pointer"
+                      >
+                        <span className="text-xs font-bold text-stone-800">{toggle.label}</span>
+                        <input
+                          type="checkbox"
+                          checked={studioConfig.ui_ux[toggle.key]}
+                          onChange={(e) =>
+                            setStudioConfig((prev) => ({
+                              ...prev,
+                              ui_ux: { ...prev.ui_ux, [toggle.key]: e.target.checked },
+                            }))
+                          }
+                          className="w-4 h-4 accent-[#1E3B2E]"
+                        />
+                      </label>
+                    ))}
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-bold text-stone-700 block mb-1">
+                      Custom Customer Guidance Banner (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={studioConfig.ui_ux.customHelpTip}
+                      onChange={(e) =>
+                        setStudioConfig((prev) => ({
+                          ...prev,
+                          ui_ux: { ...prev.ui_ux, customHelpTip: e.target.value },
+                        }))
+                      }
+                      placeholder="e.g., Need help choosing GSM? Click the Help & AI button at the bottom right!"
+                      className="w-full border border-stone-200 rounded-xl p-2.5 bg-[#FAF7F2] text-xs text-stone-900"
+                    />
                   </div>
                 </div>
               )}

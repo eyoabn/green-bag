@@ -457,7 +457,7 @@ function PrintVisualCard({
 }
 
 function DesignSubmissionForm() {
-  const { lang } = useLanguage();
+  const { lang, t } = useLanguage();
   const isAm = lang === "am";
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -492,6 +492,7 @@ function DesignSubmissionForm() {
   const [hasBottomCard, setHasBottomCard] = useState<boolean>(true);
   const [hasFoodLining, setHasFoodLining] = useState<boolean>(false);
   const [studioConfig, setStudioConfig] = useState<StudioConfig>(DEFAULT_STUDIO_CONFIG);
+  const [productType, setProductType] = useState<ProductType>(normalizeProductType(requestedType));
   const [urgency, setUrgency] = useState<string>("Standard Production (7-10 Days)");
   const [pricingConfig, setPricingConfig] = useState<DesignPricingConfig>(DEFAULT_DESIGN_PRICING);
 
@@ -502,7 +503,18 @@ function DesignSubmissionForm() {
   const activePrintOptions = useMemo(() => studioConfig.print_options.filter((p) => p.enabled !== false), [studioConfig.print_options]);
   const activeColors = useMemo(() => studioConfig.paper_colors.filter((c) => c.enabled !== false), [studioConfig.paper_colors]);
   const activeQuantities = useMemo(() => studioConfig.quantity_tiers.filter((q) => q.enabled !== false), [studioConfig.quantity_tiers]);
-  const activeTurnarounds = useMemo(() => studioConfig.turnaround_options.filter((t) => t.enabled !== false), [studioConfig.turnaround_options]);
+  const activeTurnarounds = useMemo(() => {
+    const enabled = studioConfig.turnaround_options.filter((t) => t.enabled !== false);
+    if (studioConfig.ui_ux?.allowUrgentTurnaround === false) {
+      return enabled.filter((t) => t.multiplier <= 1.0);
+    }
+    return enabled;
+  }, [studioConfig.turnaround_options, studioConfig.ui_ux?.allowUrgentTurnaround]);
+  const activeProductTypes = useMemo(() => studioConfig.product_types.filter((pt) => pt.enabled !== false), [studioConfig.product_types]);
+  const activeFluteOptions = useMemo(() => studioConfig.corrugated_config.flute_options.filter((f) => f.enabled !== false), [studioConfig.corrugated_config.flute_options]);
+  const activeClosureOptions = useMemo(() => studioConfig.corrugated_config.closure_options.filter((c) => c.enabled !== false), [studioConfig.corrugated_config.closure_options]);
+  const activeSafetyCapacities = useMemo(() => studioConfig.safety_box_config.capacity_options.filter((c) => c.enabled !== false), [studioConfig.safety_box_config.capacity_options]);
+  const activeSafetyQuantities = useMemo(() => studioConfig.safety_box_config.quantity_options.filter((q) => q.enabled !== false), [studioConfig.safety_box_config.quantity_options]);
   const size = isCustomSize ? {width:customWidth,height:customHeight,gusset:customGusset} : activePresets.find(p=>p.id===selectedSizePreset) || activePresets[0] || studioConfig.presets[0];
 
   // Fetch admin configured pricing matrix and studio options
@@ -510,10 +522,15 @@ function DesignSubmissionForm() {
     fetch("/api/settings")
       .then((res) => res.json())
       .then((data) => {
-        if (data?.settings?.studio_config) {
-          setStudioConfig(mergeStudioConfig(data.settings.studio_config));
-        } else if (data?.studio_config) {
-          setStudioConfig(mergeStudioConfig(data.studio_config));
+        const rawStudio = data?.settings?.studio_config || data?.studio_config;
+        if (rawStudio) {
+          const merged = mergeStudioConfig(rawStudio);
+          setStudioConfig(merged);
+          if (!searchParams.get("type")) {
+            const enabledTypes = merged.product_types.filter((p) => p.enabled !== false);
+            const preferred = enabledTypes.find((p) => p.id === merged.ui_ux.defaultProductType) || enabledTypes[0];
+            if (preferred) setProductType(preferred.id);
+          }
         }
         if (data?.settings?.design_pricing) {
           setPricingConfig(data.settings.design_pricing);
@@ -522,7 +539,7 @@ function DesignSubmissionForm() {
         }
       })
       .catch(() => {});
-  }, []);
+  }, [searchParams]);
 
   // Submission Mode: Visual Builder vs Ready Artwork Upload
   const [studioMode, setStudioMode] = useState<"visual_builder" | "ready_upload">("visual_builder");
@@ -541,7 +558,6 @@ function DesignSubmissionForm() {
   const [logoPlacement, setLogoPlacement] = useState<"center" | "upper" | "lower">("center");
 
   // Product Type & Type-Specific State (Phase 6)
-  const [productType, setProductType] = useState<ProductType>(normalizeProductType(requestedType));
   const isBag = productType === "paper_bag";
   const isSafety = productType === "safety_box";
   const dimension = (key:string, fallback:number) => Math.min(3000,Math.max(30,Math.round(Number(searchParams.get(key)) || fallback)));
@@ -767,8 +783,36 @@ function DesignSubmissionForm() {
     return q ? q.count : 1000;
   }, [isSafety, safetyQuantity, isCustomQuantity, customQuantityNum, quantity, activeQuantities]);
 
-  // Dynamic price calculation
+  // Dynamic price calculation (supports paper_bag, corrugated_box, and safety_box)
   const { unitPriceEstimate, totalPriceEstimate } = useMemo(() => {
+    // Turnaround multiplier
+    let turnaroundMult = 1.0;
+    const matchedTurnaround = activeTurnarounds.find((t) => urgency.includes(t.label) || urgency.includes(t.days) || urgency === t.id);
+    if (matchedTurnaround) {
+      turnaroundMult = matchedTurnaround.multiplier;
+    } else if (urgency.includes("Express") || urgency.includes("Rush")) {
+      turnaroundMult = 1.15;
+    }
+
+    if (productType === "safety_box") {
+      const capCfg = activeSafetyCapacities.find((c) => c.id === safetyCapacity) || activeSafetyCapacities[0];
+      const qtyCfg = activeSafetyQuantities.find((q) => q.count === safetyQuantity);
+      const baseUnit = capCfg ? capCfg.unitPrice : 54;
+      const qtyMult = qtyCfg ? qtyCfg.discountMultiplier : 1.0;
+      const unit = Math.round(baseUnit * qtyMult * turnaroundMult * 10) / 10;
+      return { unitPriceEstimate: unit, totalPriceEstimate: Math.round(unit * safetyQuantity) };
+    }
+
+    if (productType === "corrugated_box") {
+      const fluteCfg = activeFluteOptions.find((f) => f.id === fluteGrade);
+      const closureCfg = activeClosureOptions.find((c) => c.id === closureType);
+      const base = studioConfig.corrugated_config.baseUnitPrice + (fluteCfg?.costDelta ?? 0) + (closureCfg?.costDelta ?? 0);
+      const matchedTier = activeQuantities.find((opt) => opt.count === effectiveCount);
+      const mult = matchedTier ? matchedTier.unitMultiplier : effectiveCount >= 5000 ? 0.85 : effectiveCount >= 2500 ? 0.92 : effectiveCount < 1000 ? 1.15 : 1.0;
+      const unit = Math.round(base * mult * turnaroundMult * 10) / 10;
+      return { unitPriceEstimate: unit, totalPriceEstimate: Math.round(unit * effectiveCount) };
+    }
+
     const gsmKey = String(gsm);
     const gsmCfg = pricingConfig.gsm_rates[gsmKey];
     const gsmCost = gsmCfg ? gsmCfg.baseCost : (activeGsmOptions.find((g) => g.value === gsm)?.baseCost ?? 18.5);
@@ -801,18 +845,10 @@ function DesignSubmissionForm() {
       multiplier = 0.92;
     }
 
-    // Urgency surcharge from active turnaround options
-    const matchedTurnaround = activeTurnarounds.find((t) => urgency.includes(t.label) || urgency.includes(t.days) || urgency === t.id);
-    if (matchedTurnaround) {
-      base *= matchedTurnaround.multiplier;
-    } else if (urgency.includes("Express") || urgency.includes("Rush")) {
-      base *= 1.15;
-    }
-
-    const unit = Math.round(base * multiplier * 10) / 10;
+    const unit = Math.round(base * turnaroundMult * multiplier * 10) / 10;
     const total = Math.round(unit * effectiveCount);
     return { unitPriceEstimate: unit, totalPriceEstimate: total };
-  }, [gsm, handleType, printFinish, paperColor, hasBottomCard, hasFoodLining, effectiveCount, urgency, pricingConfig, activeGsmOptions, activeHandleOptions, activePrintOptions, activeColors, activeQuantities, activeTurnarounds]);
+  }, [productType, safetyCapacity, safetyQuantity, activeSafetyCapacities, activeSafetyQuantities, fluteGrade, closureType, activeFluteOptions, activeClosureOptions, studioConfig.corrugated_config.baseUnitPrice, gsm, handleType, printFinish, paperColor, hasBottomCard, hasFoodLining, effectiveCount, urgency, pricingConfig, activeGsmOptions, activeHandleOptions, activePrintOptions, activeColors, activeQuantities, activeTurnarounds]);
 
   const [copiedSpec, setCopiedSpec] = useState(false);
 
@@ -1162,24 +1198,29 @@ Manufactured by: Green Packaging Ethiopia`;
           <div>
             <div className="inline-flex items-center gap-2.5 text-[#8C4B31] text-[11px] font-bold uppercase tracking-[0.18em] mb-2">
               <span className="w-6 h-px bg-[#8C4B31] inline-block" />
-              <span>{isAm ? "ብጁ የማሸጊያ ስቱዲዮ" : studioConfig.headings?.badge || "Custom Design Studio"}</span>
+              <span>{lang === "en" ? (studioConfig.headings?.badge || t.studio_badge) : t.studio_badge}</span>
             </div>
             <h1 className="font-serif text-3xl sm:text-5xl font-bold text-[#1E3B2E] tracking-tight leading-[1.02]">
-              {isAm ? (
-                "ብጁ የወረቀት ማሸጊያዎን ይንደፉ"
-              ) : (
+              {lang === "en" ? (
                 <>
                   Build packaging <em className="italic font-semibold text-[#8C4B31]">around your product.</em>
                 </>
+              ) : (
+                t.studio_heading
               )}
             </h1>
           </div>
           <p className="text-[#746f67] text-xs sm:text-sm max-w-md leading-relaxed lg:border-l lg:border-[#d9d2c7] lg:pl-6">
-            {isAm
-              ? "መጠን፣ ወረቀት እና ሎጎዎን ያስገቡ፤ መሐንዲሶቻችን በአንድ የስራ ቀን ውስጥ ዋጋ እና የማምረቻ ጊዜ ይልኩልዎታል።"
-              : studioConfig.headings?.subtitle || "Configure your structure, upload artwork and get an engineering-reviewed quote within one business day."}
+            {lang === "en" ? (studioConfig.headings?.subtitle || t.studio_subheading) : t.studio_subheading}
           </p>
         </div>
+
+        {studioConfig.ui_ux?.customHelpTip && (
+          <div className="mb-6 p-4 rounded-2xl bg-[#1E3B2E]/5 border border-[#1E3B2E]/20 text-xs text-[#1E3B2E] flex items-center gap-2.5 font-medium">
+            <Sparkles size={16} className="text-[#8C4B31] shrink-0" />
+            <span>{studioConfig.ui_ux.customHelpTip}</span>
+          </div>
+        )}
 
         {resubmitId && (
           <div className="mb-6 p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-xs space-y-1">
@@ -1208,7 +1249,46 @@ Manufactured by: Green Packaging Ethiopia`;
         )}
 
         {/* B2B Manufacturing Journey Stepper Guide */}
-        <fieldset className="mb-5"><legend className="mb-2 text-xs font-bold uppercase tracking-wider text-[#1E3B2E]">{isAm ? "የምርት አይነት" : "Choose your packaging"}</legend><div className="grid gap-2 sm:grid-cols-3">{PRODUCT_TYPES.map((pt,i)=><button key={pt} type="button" aria-pressed={productType===pt} onClick={()=>setProductType(pt)} className={`flex items-center gap-3 rounded-2xl border px-4 py-3 text-left ${productType===pt ? "border-[#1E3B2E] bg-[#1E3B2E] text-white" : "border-[#d9d2c7] bg-white text-stone-800"}`}><span aria-hidden className="font-mono text-xs opacity-70">0{i+1}</span><strong>{PRODUCT_TYPE_LABELS[pt][isAm ? "am" : "en"]}</strong>{productType===pt && <Check size={16} className="ml-auto"/>}</button>)}</div></fieldset>
+        <fieldset className="mb-5">
+          <legend className="mb-2 text-xs font-bold uppercase tracking-wider text-[#1E3B2E]">
+            {t.studio_choose_type}
+          </legend>
+          <div className={`grid gap-2 ${activeProductTypes.length === 1 ? "grid-cols-1" : activeProductTypes.length === 2 ? "sm:grid-cols-2" : "sm:grid-cols-3"}`}>
+            {activeProductTypes.map((pt, i) => {
+              const label =
+                lang === "am"
+                  ? pt.name_am || PRODUCT_TYPE_LABELS[pt.id].am
+                  : lang === "om"
+                  ? pt.name_om || PRODUCT_TYPE_LABELS[pt.id].om
+                  : pt.name || PRODUCT_TYPE_LABELS[pt.id].en;
+              return (
+                <button
+                  key={pt.id}
+                  type="button"
+                  aria-pressed={productType === pt.id}
+                  onClick={() => setProductType(pt.id)}
+                  style={productType === pt.id && studioConfig.ui_ux?.accentColor ? { backgroundColor: studioConfig.ui_ux.accentColor, borderColor: studioConfig.ui_ux.accentColor } : undefined}
+                  className={`flex items-center gap-3 rounded-2xl border px-4 py-3 text-left transition-all cursor-pointer ${
+                    productType === pt.id
+                      ? "border-[#1E3B2E] bg-[#1E3B2E] text-white"
+                      : "border-[#d9d2c7] bg-white text-stone-800 hover:border-stone-400"
+                  }`}
+                >
+                  <span aria-hidden className="font-mono text-xs opacity-70">0{i + 1}</span>
+                  <div className="min-w-0 flex-1">
+                    <strong className="block text-sm leading-tight">{label}</strong>
+                    {pt.description && (
+                      <span className={`block text-[10px] truncate mt-0.5 ${productType === pt.id ? "text-white/75" : "text-stone-500"}`}>
+                        {pt.description}
+                      </span>
+                    )}
+                  </div>
+                  {productType === pt.id && <Check size={16} className="ml-auto shrink-0" />}
+                </button>
+              );
+            })}
+          </div>
+        </fieldset>
         <details className="bg-white rounded-2xl p-4 border border-stone-200 mb-5 space-y-4"><summary className="cursor-pointer font-bold text-sm text-[#1E3B2E]">From design review to delivery · How your order works</summary>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-stone-100 pb-3">
             <div>
@@ -1361,8 +1441,8 @@ Manufactured by: Green Packaging Ethiopia`;
                       <span className="text-[10px] font-bold uppercase text-stone-600">Length (mm)</span>
                       <input
                         type="number"
-                        min={30}
-                        max={3000}
+                        min={studioConfig.corrugated_config.dimension_limits.minLength}
+                        max={studioConfig.corrugated_config.dimension_limits.maxLength}
                         value={boxLengthMm}
                         onChange={(e) => setBoxLengthMm(Number(e.target.value) || 320)}
                         className="mt-1 w-full p-2.5 rounded-xl border border-stone-300 bg-white"
@@ -1372,8 +1452,8 @@ Manufactured by: Green Packaging Ethiopia`;
                       <span className="text-[10px] font-bold uppercase text-stone-600">Width (mm)</span>
                       <input
                         type="number"
-                        min={30}
-                        max={3000}
+                        min={studioConfig.corrugated_config.dimension_limits.minWidth}
+                        max={studioConfig.corrugated_config.dimension_limits.maxWidth}
                         value={boxWidthMm}
                         onChange={(e) => setBoxWidthMm(Number(e.target.value) || 240)}
                         className="mt-1 w-full p-2.5 rounded-xl border border-stone-300 bg-white"
@@ -1383,8 +1463,8 @@ Manufactured by: Green Packaging Ethiopia`;
                       <span className="text-[10px] font-bold uppercase text-stone-600">Height (mm)</span>
                       <input
                         type="number"
-                        min={30}
-                        max={3000}
+                        min={studioConfig.corrugated_config.dimension_limits.minHeight}
+                        max={studioConfig.corrugated_config.dimension_limits.maxHeight}
                         value={boxHeightMm}
                         onChange={(e) => setBoxHeightMm(Number(e.target.value) || 120)}
                         className="mt-1 w-full p-2.5 rounded-xl border border-stone-300 bg-white"
@@ -1399,8 +1479,10 @@ Manufactured by: Green Packaging Ethiopia`;
                         onChange={(e) => setFluteGrade(e.target.value)}
                         className="mt-1 w-full p-2.5 rounded-xl border border-stone-300 bg-white font-semibold"
                       >
-                        {CORRUGATED_FLUTE_GRADES.map((g) => (
-                          <option key={g} value={g}>{g} Flute</option>
+                        {activeFluteOptions.map((g) => (
+                          <option key={g.id} value={g.id}>
+                            {g.label} {g.costDelta > 0 ? `(+${g.costDelta} ETB)` : ""}
+                          </option>
                         ))}
                       </select>
                     </label>
@@ -1411,8 +1493,10 @@ Manufactured by: Green Packaging Ethiopia`;
                         onChange={(e) => setClosureType(e.target.value)}
                         className="mt-1 w-full p-2.5 rounded-xl border border-stone-300 bg-white font-semibold"
                       >
-                        {CORRUGATED_CLOSURE_TYPES.map((c) => (
-                          <option key={c} value={c}>{c}</option>
+                        {activeClosureOptions.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.label} {c.costDelta > 0 ? `(+${c.costDelta} ETB)` : ""}
+                          </option>
                         ))}
                       </select>
                     </label>
@@ -1437,8 +1521,10 @@ Manufactured by: Green Packaging Ethiopia`;
                         onChange={(e) => setSafetyCapacity(e.target.value)}
                         className="mt-1 w-full p-2.5 rounded-xl border border-amber-300 bg-white font-semibold"
                       >
-                        {SAFETY_BOX_CAPACITIES.map((cap) => (
-                          <option key={cap} value={cap}>{cap}</option>
+                        {activeSafetyCapacities.map((cap) => (
+                          <option key={cap.id} value={cap.id}>
+                            {cap.label} ({cap.unitPrice} ETB/unit)
+                          </option>
                         ))}
                       </select>
                     </label>
@@ -1451,8 +1537,8 @@ Manufactured by: Green Packaging Ethiopia`;
                         onChange={(e) => setSafetyQuantity(Number(e.target.value))}
                         className="mt-1 w-full p-2.5 rounded-xl border border-amber-300 bg-white font-semibold"
                       >
-                        {SAFETY_BOX_QUANTITIES.map((q) => (
-                          <option key={q} value={q}>{q.toLocaleString()} units</option>
+                        {activeSafetyQuantities.map((q) => (
+                          <option key={q.count} value={q.count}>{q.label}</option>
                         ))}
                       </select>
                     </label>

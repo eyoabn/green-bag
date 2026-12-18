@@ -17,6 +17,7 @@ import {
   Send
 } from "lucide-react";
 import { sanitizeHref } from "@/utils/validation";
+import { useLanguage } from "@/context/LanguageContext";
 
 function toSafeSocialHref(raw: string | undefined, basePrefix: string): string | null {
   if (!raw) return null;
@@ -47,6 +48,7 @@ interface SiteSettings {
 
 export default function Footer() {
   const pathname = usePathname();
+  const { t } = useLanguage();
   const [settings, setSettings] = useState<SiteSettings>({
     company_name: BRAND_CONFIG.companyName,
     contact_phone: BRAND_CONFIG.contactPhone,
@@ -103,7 +105,7 @@ export default function Footer() {
             </div>
 
             <p className="text-sm text-stone-400 max-w-sm leading-relaxed">
-              Pioneering circular eco-packaging in East Africa. We manufacture 100% biodegradable kraft bags and empower Ethiopian youth and women through vocational paper-crafting academies.
+              {t.footer_tagline}
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-2">
@@ -222,6 +224,7 @@ export default function Footer() {
               <li><Link href="/products" className="hover:text-[#E0B382] transition-colors">Bakery & Food Pouches</Link></li>
               <li><Link href="/products" className="hover:text-[#E0B382] transition-colors">Heavy-Duty Kraft Sacks</Link></li>
               <li><Link href="/design-submission" className="hover:text-[#E0B382] transition-colors flex items-center gap-1">Custom 3D Lab <ArrowUpRight size={12} /></Link></li>
+              <li><Link href="/help" className="text-[#E0B382] hover:underline font-semibold transition-colors flex items-center gap-1">{t.nav_help} <ArrowUpRight size={12} /></Link></li>
             </ul>
           </div>
 

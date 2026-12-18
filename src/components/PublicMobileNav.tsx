@@ -13,7 +13,7 @@ import { useLanguage } from "@/context/LanguageContext";
 
 export default function PublicMobileNav() {
   const pathname = usePathname();
-  const { lang } = useLanguage();
+  const { t } = useLanguage();
 
   // Hide on internal admin/teacher pages and checkout to prevent overlap
   const shouldHide = 
@@ -48,7 +48,7 @@ export default function PublicMobileNav() {
         className={`touch-target ${isHome ? "active" : ""}`}
       >
         <Home size={19} />
-        <span>{lang === "am" ? "መነሻ" : "Home"}</span>
+        <span>{t.nav_home}</span>
       </Link>
 
       {/* 2. Catalog */}
@@ -57,7 +57,7 @@ export default function PublicMobileNav() {
         className={`touch-target ${isProducts ? "active" : ""}`}
       >
         <ShoppingBag size={19} />
-        <span>{lang === "am" ? "ምርቶች" : "Catalog"}</span>
+        <span>{t.nav_portfolio}</span>
       </Link>
 
       {/* 3. Studio */}
@@ -66,7 +66,7 @@ export default function PublicMobileNav() {
         className={`touch-target ${isDesign ? "active" : ""}`}
       >
         <Palette size={19} />
-        <span>{lang === "am" ? "ስቱዲዮ" : "Studio"}</span>
+        <span>{t.nav_design_studio}</span>
       </Link>
 
       {/* 4. Academy */}
@@ -75,7 +75,7 @@ export default function PublicMobileNav() {
         className={`touch-target ${isAcademy ? "active" : ""}`}
       >
         <GraduationCap size={19} />
-        <span>{lang === "am" ? "አካዳሚ" : "Academy"}</span>
+        <span>{t.nav_academy}</span>
       </Link>
 
       {/* 5. Portal */}
@@ -84,7 +84,7 @@ export default function PublicMobileNav() {
         className={`touch-target ${isPortal ? "active" : ""}`}
       >
         <CircleUserRound size={19} />
-        <span>{lang === "am" ? "መለያ" : "Portal"}</span>
+        <span>{t.nav_portal}</span>
       </Link>
     </nav>
   </div>

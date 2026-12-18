@@ -3,11 +3,13 @@
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { User, Camera, ArrowLeft, CheckCircle2, AlertCircle, ShieldCheck, ArrowRight } from "lucide-react";
+import { User, Camera, ArrowLeft, CheckCircle2, AlertCircle, ShieldCheck, ArrowRight, Lock, Eye, EyeOff } from "lucide-react";
 import { uploadFileSafely } from "@/utils/fileUpload";
+import { useLanguage } from "@/context/LanguageContext";
 
 export default function ProfilePage() {
   const router = useRouter();
+  const { t } = useLanguage();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [loading, setLoading] = useState(true);
@@ -22,6 +24,16 @@ export default function ProfilePage() {
 
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
+
+  // Password change state
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showCurrentPw, setShowCurrentPw] = useState(false);
+  const [showNewPw, setShowNewPw] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [pwError, setPwError] = useState("");
+  const [pwSuccess, setPwSuccess] = useState("");
 
   useEffect(() => {
     fetch("/api/profile")
@@ -98,6 +110,46 @@ export default function ProfilePage() {
     }
   };
 
+  const handlePasswordChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwError("");
+    setPwSuccess("");
+
+    if (newPassword.length < 8) {
+      setPwError("New password must be at least 8 characters.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPwError("New password and confirmation do not match.");
+      return;
+    }
+
+    setChangingPassword(true);
+    try {
+      const res = await fetch("/api/profile/password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentPassword,
+          newPassword,
+          confirmPassword,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Failed to update password.");
+      }
+      setPwSuccess("Password updated successfully!");
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+    } catch (err: any) {
+      setPwError(err?.message || "Failed to update password.");
+    } finally {
+      setChangingPassword(false);
+    }
+  };
+
   const getPortalLink = () => {
     if (role === "admin") return { href: "/admin", label: "Admin Operations" };
     if (role === "teacher") return { href: "/teacher", label: "Teacher Studio" };
@@ -140,9 +192,9 @@ export default function ProfilePage() {
                 <span className="text-xs uppercase font-bold tracking-widest text-[#E0B382] block mb-1">
                   Account Management
                 </span>
-                <h1 className="font-serif text-3xl font-bold text-white">Your Profile</h1>
+                <h1 className="font-serif text-3xl font-bold text-white">{t.profile_title}</h1>
                 <p className="text-xs text-stone-300 mt-1">
-                  Manage your personal contact details, photo, and notification preferences.
+                  {t.profile_subtitle}
                 </p>
               </div>
 
@@ -291,10 +343,122 @@ export default function ProfilePage() {
                     <span>Saving Changes...</span>
                   ) : (
                     <>
-                      <span>Save Profile Details</span>
+                      <span>{t.profile_save_btn}</span>
                       <ArrowRight size={14} />
                     </>
                   )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        {/* Password & Security Settings Card */}
+        <div className="mt-8 bg-white rounded-3xl border border-stone-200 shadow-xl overflow-hidden">
+          <div className="px-8 py-6 border-b border-stone-100 bg-[#FAF7F2]/60 flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-[#1E3B2E]/10 text-[#1E3B2E] flex items-center justify-center">
+                <Lock size={18} />
+              </div>
+              <div>
+                <h2 className="font-serif text-xl font-bold text-stone-900">{t.profile_security_title}</h2>
+                <p className="text-xs text-stone-500">
+                  {t.profile_security_sub}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="p-8 sm:p-10">
+            {pwError && (
+              <div className="mb-5 p-4 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
+                <AlertCircle size={16} className="shrink-0" />
+                <span className="font-medium">{pwError}</span>
+              </div>
+            )}
+
+            {pwSuccess && (
+              <div className="mb-5 p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2 font-medium">
+                <CheckCircle2 size={16} className="shrink-0 text-emerald-600" />
+                <span>{pwSuccess}</span>
+              </div>
+            )}
+
+            <form onSubmit={handlePasswordChange} className="space-y-5 text-xs">
+              <div>
+                <label className="block font-bold text-stone-700 uppercase tracking-wider mb-1">
+                  {t.profile_current_pw}
+                </label>
+                <div className="relative">
+                  <input
+                    type={showCurrentPw ? "text" : "password"}
+                    required
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    placeholder="Enter your current password"
+                    className="w-full p-3 pr-10 bg-[#FAF7F2] border border-stone-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#8C4B31]/30 text-stone-900"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowCurrentPw((v) => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 cursor-pointer"
+                    aria-label={showCurrentPw ? "Hide current password" : "Show current password"}
+                  >
+                    {showCurrentPw ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                <div>
+                  <label className="block font-bold text-stone-700 uppercase tracking-wider mb-1">
+                    {t.profile_new_pw}
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showNewPw ? "text" : "password"}
+                      required
+                      minLength={8}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="Minimum 8 characters"
+                      className="w-full p-3 pr-10 bg-[#FAF7F2] border border-stone-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#8C4B31]/30 text-stone-900"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowNewPw((v) => !v)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 cursor-pointer"
+                      aria-label={showNewPw ? "Hide new password" : "Show new password"}
+                    >
+                      {showNewPw ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-stone-700 uppercase tracking-wider mb-1">
+                    {t.profile_confirm_pw}
+                  </label>
+                  <input
+                    type={showNewPw ? "text" : "password"}
+                    required
+                    minLength={8}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Re-enter new password"
+                    className="w-full p-3 bg-[#FAF7F2] border border-stone-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#8C4B31]/30 text-stone-900"
+                  />
+                </div>
+              </div>
+
+              <div className="pt-3 flex justify-end border-t border-stone-100">
+                <button
+                  type="submit"
+                  disabled={changingPassword}
+                  className="bg-[#1E3B2E] hover:bg-[#8C4B31] disabled:opacity-50 text-white font-bold px-8 py-3.5 rounded-full tracking-wider uppercase transition-all shadow-md flex items-center gap-2 cursor-pointer"
+                >
+                  <Lock size={14} />
+                  <span>{changingPassword ? "..." : t.profile_update_pw_btn}</span>
                 </button>
               </div>
             </form>

@@ -9,10 +9,10 @@ export type ProductType = "paper_bag" | "corrugated_box" | "safety_box";
 
 export const PRODUCT_TYPES: ProductType[] = ["paper_bag", "corrugated_box", "safety_box"];
 
-export const PRODUCT_TYPE_LABELS: Record<ProductType, { en: string; am: string }> = {
-  paper_bag: { en: "Paper Bags", am: "የወረቀት ቦርሳዎች" },
-  corrugated_box: { en: "Corrugated Boxes", am: "የካርቶን ሳጥኖች" },
-  safety_box: { en: "Safety Boxes", am: "የደህንነት ሳጥኖች" },
+export const PRODUCT_TYPE_LABELS: Record<ProductType, { en: string; am: string; om: string }> = {
+  paper_bag: { en: "Paper Bags", am: "የወረቀት ቦርሳዎች", om: "Boorsaa Waraqaa" },
+  corrugated_box: { en: "Corrugated Boxes", am: "የካርቶን ሳጥኖች", om: "Saanduqa Kaartoonii" },
+  safety_box: { en: "Safety Boxes", am: "የደህንነት ሳጥኖች", om: "Saanduqa Nageenyaa" },
 };
 
 export const SAFETY_BOX_CAPACITIES = ["2.5L", "5L", "10L", "20L"] as const;

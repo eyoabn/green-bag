@@ -126,6 +126,80 @@ export interface StudioHeadingsConfig {
   sampleProofNotice: string;
 }
 
+export interface ProductTypeListingConfig {
+  id: "paper_bag" | "corrugated_box" | "safety_box";
+  name: string;
+  name_am?: string;
+  name_om?: string;
+  description: string;
+  badge?: string;
+  enabled: boolean;
+}
+
+export interface CorrugatedFluteOption {
+  id: string;
+  label: string;
+  description: string;
+  costDelta: number;
+  enabled: boolean;
+}
+
+export interface CorrugatedClosureOption {
+  id: string;
+  label: string;
+  description: string;
+  costDelta: number;
+  enabled: boolean;
+}
+
+export interface CorrugatedStudioConfig {
+  baseUnitPrice: number;
+  flute_options: CorrugatedFluteOption[];
+  closure_options: CorrugatedClosureOption[];
+  dimension_limits: {
+    minLength: number;
+    maxLength: number;
+    minWidth: number;
+    maxWidth: number;
+    minHeight: number;
+    maxHeight: number;
+  };
+}
+
+export interface SafetyCapacityOption {
+  id: string;
+  label: string;
+  unitPrice: number;
+  description: string;
+  enabled: boolean;
+}
+
+export interface SafetyQuantityOption {
+  count: number;
+  label: string;
+  discountMultiplier: number;
+  enabled: boolean;
+}
+
+export interface SafetyBoxStudioConfig {
+  capacity_options: SafetyCapacityOption[];
+  quantity_options: SafetyQuantityOption[];
+}
+
+export interface StudioUiUxConfig {
+  defaultProductType: "paper_bag" | "corrugated_box" | "safety_box";
+  layoutStyle: "guided" | "compact" | "split";
+  accentColor: string;
+  secondaryColor: string;
+  showLivePreview: boolean;
+  showPriceEstimate: boolean;
+  showPriceBreakdown: boolean;
+  allowCustomDimensions: boolean;
+  allowArtworkUpload: boolean;
+  allowUrgentTurnaround: boolean;
+  customHelpTip: string;
+}
+
 export interface StudioConfig {
   headings: StudioHeadingsConfig;
   dimension_limits: DimensionLimitsConfig;
@@ -136,6 +210,10 @@ export interface StudioConfig {
   paper_colors: PaperColorConfig[];
   quantity_tiers: QuantityTierConfig[];
   turnaround_options: TurnaroundOptionConfig[];
+  product_types: ProductTypeListingConfig[];
+  corrugated_config: CorrugatedStudioConfig;
+  safety_box_config: SafetyBoxStudioConfig;
+  ui_ux: StudioUiUxConfig;
 }
 
 export const DEFAULT_DESIGN_PRICING: DesignPricingConfig = {
@@ -636,6 +714,85 @@ export const DEFAULT_STUDIO_CONFIG: StudioConfig = {
       enabled: true,
     },
   ],
+  product_types: [
+    {
+      id: "paper_bag",
+      name: "Paper Bags",
+      name_am: "የወረቀት ቦርሳዎች",
+      name_om: "Boorsaa Waraqaa",
+      description: "Custom-printed kraft & luxury retail carrier bags",
+      badge: "Most Popular",
+      enabled: true,
+    },
+    {
+      id: "corrugated_box",
+      name: "Corrugated Boxes",
+      name_am: "የካርቶን ሳጥኖች",
+      name_om: "Saanduqa Kaartoonii",
+      description: "Heavy-duty shipping & branded product cartons",
+      badge: "Industrial",
+      enabled: true,
+    },
+    {
+      id: "safety_box",
+      name: "Safety Boxes",
+      name_am: "የደህንነት ሳጥኖች",
+      name_om: "Saanduqa Nageenyaa",
+      description: "Medical & biohazard puncture-resistant sharps boxes",
+      badge: "Certified",
+      enabled: true,
+    },
+  ],
+  corrugated_config: {
+    baseUnitPrice: 48,
+    flute_options: [
+      { id: "E", label: "E-Flute (1.5mm)", description: "Fine print surface for retail boxes", costDelta: 0, enabled: true },
+      { id: "B", label: "B-Flute (3.0mm)", description: "Standard shipping & e-commerce carton", costDelta: 6, enabled: true },
+      { id: "C", label: "C-Flute (4.0mm)", description: "Cushioned stacking & heavy goods", costDelta: 11, enabled: true },
+      { id: "BC", label: "BC Double-Wall (7.0mm)", description: "Export & industrial heavy-duty protection", costDelta: 22, enabled: true },
+    ],
+    closure_options: [
+      { id: "Self-locking", label: "Self-locking", description: "Tool-free tuck & lock mailer flap", costDelta: 4, enabled: true },
+      { id: "Tape seal", label: "Tape seal", description: "Standard top & bottom carton flaps", costDelta: 0, enabled: true },
+      { id: "RSC Flap", label: "RSC Flap", description: "Regular slotted container for palletizing", costDelta: 2, enabled: true },
+    ],
+    dimension_limits: {
+      minLength: 80,
+      maxLength: 1200,
+      minWidth: 60,
+      maxWidth: 900,
+      minHeight: 40,
+      maxHeight: 900,
+    },
+  },
+  safety_box_config: {
+    capacity_options: [
+      { id: "2.5L", label: "2.5L Compact", unitPrice: 38, description: "Clinic & mobile vaccination kit", enabled: true },
+      { id: "5L", label: "5L Standard", unitPrice: 54, description: "Hospital ward & pharmacy standard", enabled: true },
+      { id: "10L", label: "10L High-Volume", unitPrice: 78, description: "Surgical & laboratory collection", enabled: true },
+      { id: "20L", label: "20L Central", unitPrice: 115, description: "Central medical waste station", enabled: true },
+    ],
+    quantity_options: [
+      { count: 100, label: "100 pcs", discountMultiplier: 1.0, enabled: true },
+      { count: 250, label: "250 pcs", discountMultiplier: 0.94, enabled: true },
+      { count: 500, label: "500 pcs", discountMultiplier: 0.88, enabled: true },
+      { count: 1000, label: "1,000 pcs", discountMultiplier: 0.82, enabled: true },
+      { count: 2500, label: "2,500 pcs", discountMultiplier: 0.75, enabled: true },
+    ],
+  },
+  ui_ux: {
+    defaultProductType: "paper_bag",
+    layoutStyle: "guided",
+    accentColor: "#1E3B2E",
+    secondaryColor: "#8C4B31",
+    showLivePreview: true,
+    showPriceEstimate: true,
+    showPriceBreakdown: true,
+    allowCustomDimensions: true,
+    allowArtworkUpload: true,
+    allowUrgentTurnaround: true,
+    customHelpTip: "",
+  },
 };
 
 /**
@@ -676,6 +833,35 @@ export function mergeStudioConfig(savedConfig?: any): StudioConfig {
     turnaround_options: Array.isArray(savedConfig.turnaround_options) && savedConfig.turnaround_options.length > 0
       ? savedConfig.turnaround_options
       : DEFAULT_STUDIO_CONFIG.turnaround_options,
+    product_types: Array.isArray(savedConfig.product_types) && savedConfig.product_types.length > 0
+      ? savedConfig.product_types
+      : DEFAULT_STUDIO_CONFIG.product_types,
+    corrugated_config: {
+      ...DEFAULT_STUDIO_CONFIG.corrugated_config,
+      ...(savedConfig.corrugated_config || {}),
+      dimension_limits: {
+        ...DEFAULT_STUDIO_CONFIG.corrugated_config.dimension_limits,
+        ...(savedConfig.corrugated_config?.dimension_limits || {}),
+      },
+      flute_options: Array.isArray(savedConfig.corrugated_config?.flute_options) && savedConfig.corrugated_config.flute_options.length > 0
+        ? savedConfig.corrugated_config.flute_options
+        : DEFAULT_STUDIO_CONFIG.corrugated_config.flute_options,
+      closure_options: Array.isArray(savedConfig.corrugated_config?.closure_options) && savedConfig.corrugated_config.closure_options.length > 0
+        ? savedConfig.corrugated_config.closure_options
+        : DEFAULT_STUDIO_CONFIG.corrugated_config.closure_options,
+    },
+    safety_box_config: {
+      capacity_options: Array.isArray(savedConfig.safety_box_config?.capacity_options) && savedConfig.safety_box_config.capacity_options.length > 0
+        ? savedConfig.safety_box_config.capacity_options
+        : DEFAULT_STUDIO_CONFIG.safety_box_config.capacity_options,
+      quantity_options: Array.isArray(savedConfig.safety_box_config?.quantity_options) && savedConfig.safety_box_config.quantity_options.length > 0
+        ? savedConfig.safety_box_config.quantity_options
+        : DEFAULT_STUDIO_CONFIG.safety_box_config.quantity_options,
+    },
+    ui_ux: {
+      ...DEFAULT_STUDIO_CONFIG.ui_ux,
+      ...(savedConfig.ui_ux || {}),
+    },
   };
 }
 

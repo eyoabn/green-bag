@@ -16,20 +16,19 @@ import {
   Languages,
   Award,
   Phone,
-  Calendar
+  Calendar,
+  HelpCircle
 } from "lucide-react";
 import { getCurrentUser, setLocalUser, AppUser } from "@/utils/auth";
 import NotificationBell from "@/components/NotificationBell";
 import { useLanguage } from "@/context/LanguageContext";
 import { BRAND_CONFIG } from "@/config/brand";
-import { useCart } from "@/context/CartContext";
 
 export default function Navbar() {
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
-  const { t, toggleLang, lang } = useLanguage();
-  const { setIsCartOpen, totalItems } = useCart();
+  const { t, setLang, lang } = useLanguage();
   const [user, setUser] = useState<AppUser | null>(null);
 
   // Hide on admin, teacher, and dashboard internal pages to prevent double navigation
@@ -102,42 +101,33 @@ export default function Navbar() {
 
           {/* Right Action Controls (Desktop) */}
           <div className="hidden lg:flex items-center gap-2 xl:gap-3">
-            {/* Language Switcher: English / Amharic */}
-            <button
-              onClick={toggleLang}
-              className="text-xs font-semibold px-2.5 xl:px-3 py-1.5 rounded-full bg-stone-200/60 hover:bg-stone-300/70 text-stone-700 border border-stone-300/40 transition-all flex items-center gap-1.5 whitespace-nowrap"
-              title={lang === "en" ? "Switch to Amharic / አማርኛ" : "Switch to English"}
-              aria-label="Toggle language"
+            {/* Language Switcher: English / Amharic / Afaan Oromo */}
+            <div
+              className="flex items-center rounded-full bg-stone-200/60 border border-stone-300/40 p-0.5 gap-0.5"
+              role="group"
+              aria-label="Language selector"
             >
-              <span className="md:hidden inline-flex items-center gap-1 text-[11px] font-bold">
-                <span className={`px-1.5 py-0.5 rounded-full ${lang === "en" ? "bg-[#1E3B2E] text-white" : "text-stone-500"}`}>
-                  EN
-                </span>
-                <span className={`px-1.5 py-0.5 rounded-full ${lang === "am" ? "bg-[#1E3B2E] text-white" : "text-stone-500"}`}>
-                  አማ
-                </span>
-              </span>
-              <span className="hidden md:inline-flex items-center gap-1.5">
-                <Languages size={13} className="text-[#1E3B2E]" />
-                <span className="font-bold text-[#1E3B2E]">{lang === "en" ? "አማርኛ" : "English"}</span>
-              </span>
-            </button>
-
-            {/* Packaging Cart Trigger */}
-            <button
-              type="button"
-              onClick={() => setIsCartOpen(true)}
-              className="relative p-2 rounded-full bg-stone-200/60 hover:bg-stone-300/70 text-[#1E3B2E] border border-stone-300/40 transition-all cursor-pointer"
-              aria-label="Open packaging cart"
-              title="Packaging Cart"
-            >
-              <ShoppingBag size={16} />
-              {totalItems > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#8C4B31] text-white text-[10px] font-bold flex items-center justify-center shadow-xs">
-                  {totalItems > 99 ? "99+" : totalItems}
-                </span>
-              )}
-            </button>
+              {(
+                [
+                  { code: "en", label: "EN" },
+                  { code: "am", label: "አማ" },
+                  { code: "om", label: "OM" },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.code}
+                  type="button"
+                  onClick={() => setLang(item.code)}
+                  className={`px-2 py-1 rounded-full text-[11px] font-bold transition-all cursor-pointer ${
+                    lang === item.code
+                      ? "bg-[#1E3B2E] text-white shadow-2xs"
+                      : "text-stone-600 hover:text-stone-900"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
 
             {/* Notification Bell for logged-in user */}
             {user && <NotificationBell />}
@@ -187,7 +177,7 @@ export default function Navbar() {
                         <ShoppingBag size={14} className="text-[#1E3B2E]" />
                       )}
                       <span>
-                        {user.role === "admin" ? "Admin Panel" : user.role === "teacher" ? "Teacher Portal" : "My Dashboard"}
+                        {user.role === "admin" ? t.nav_admin_console : user.role === "teacher" ? t.nav_teacher_portal : t.nav_dashboard}
                       </span>
                     </Link>
 
@@ -197,7 +187,16 @@ export default function Navbar() {
                       className="flex items-center gap-2 px-3 py-2 rounded-xl text-stone-700 hover:bg-[#FAF7F2] font-semibold transition-colors"
                     >
                       <User size={14} className="text-stone-500" />
-                      <span>Edit Profile</span>
+                      <span>{t.nav_edit_profile}</span>
+                    </Link>
+
+                    <Link
+                      href="/help"
+                      onClick={() => setUserMenuOpen(false)}
+                      className="flex items-center gap-2 px-3 py-2 rounded-xl text-stone-700 hover:bg-[#FAF7F2] font-semibold transition-colors"
+                    >
+                      <HelpCircle size={14} className="text-[#8C4B31]" />
+                      <span>{t.nav_help}</span>
                     </Link>
 
                     <div className="border-t border-stone-100 my-0.5" />
@@ -213,7 +212,7 @@ export default function Navbar() {
                       className="flex items-center gap-2 px-3 py-2 rounded-xl text-red-600 hover:bg-red-50 font-semibold transition-colors w-full text-left cursor-pointer"
                     >
                       <LogOut size={14} />
-                      <span>Sign Out</span>
+                      <span>{t.nav_sign_out}</span>
                     </button>
                   </div>
                 )}
@@ -224,52 +223,35 @@ export default function Navbar() {
                   href="/login"
                   className="text-xs font-semibold text-stone-700 hover:text-[#1E3B2E] px-3 py-1.5 rounded-full hover:bg-stone-200/40 transition-colors"
                 >
-                  Log In
+                  {t.nav_login}
                 </Link>
                 <Link
                   href="/signup"
                   className="text-xs font-semibold text-[#8C4B31] hover:text-[#8C4B31]/80 px-3 py-1.5 rounded-full bg-[#8C4B31]/10 hover:bg-[#8C4B31]/20 transition-colors"
                 >
-                  Sign Up
+                  {t.nav_signup}
                 </Link>
               </div>
             )}
           </div>
 
-          {/* Mobile Right Controls: Language Toggle + Cart Pill + Notification + Menu */}
+          {/* Mobile Right Controls: Language Toggle + Notification + Menu */}
           <div className="flex lg:hidden shrink-0 items-center gap-1.5 sm:gap-2">
             {/* Language Switcher Pill */}
             <div className="flex items-center rounded-full border border-stone-300/70 bg-white/70 p-0.5 shadow-2xs">
-              <button
-                type="button"
-                onClick={() => lang === "am" && toggleLang()}
-                className={`px-2 py-0.5 rounded-full text-[10px] font-bold transition-all ${lang === "en" ? "bg-[#1E3B2E] text-white" : "text-stone-500"}`}
-              >
-                EN
-              </button>
-              <button
-                type="button"
-                onClick={() => lang === "en" && toggleLang()}
-                className={`px-2 py-0.5 rounded-full text-[10px] font-bold transition-all ${lang === "am" ? "bg-[#1E3B2E] text-white" : "text-stone-500"}`}
-              >
-                አማ
-              </button>
+              {(["en", "am", "om"] as const).map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => setLang(code)}
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold transition-all ${
+                    lang === code ? "bg-[#1E3B2E] text-white" : "text-stone-500"
+                  }`}
+                >
+                  {code === "en" ? "EN" : code === "am" ? "አማ" : "OM"}
+                </button>
+              ))}
             </div>
-
-            {/* Cart Icon Button with Red/Terracotta Badge */}
-            <button
-              type="button"
-              onClick={() => setIsCartOpen(true)}
-              className="relative w-8 h-8 rounded-full border border-stone-300/80 bg-white/80 flex items-center justify-center text-stone-700 hover:text-stone-900 active:scale-95 transition-all cursor-pointer"
-              aria-label="View shopping bag"
-            >
-              <ShoppingBag size={17} strokeWidth={1.8} />
-              {totalItems > 0 && (
-                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#8C4B31] text-white text-[8px] font-bold flex items-center justify-center border border-white">
-                  {totalItems}
-                </span>
-              )}
-            </button>
 
             {user && <NotificationBell />}
 
@@ -300,14 +282,30 @@ export default function Navbar() {
             <div className="flex items-center justify-between pb-3 border-b border-stone-200">
               <span className="text-xs font-semibold text-stone-600 flex items-center gap-1.5">
                 <Languages size={14} className="text-[#1E3B2E]" />
-                <span>Language / ቋንቋ</span>
+                <span>Language / ቋንቋ / Afaan</span>
               </span>
-              <button
-                onClick={toggleLang}
-                className="text-xs font-bold px-3 py-1 rounded-full bg-stone-200/80 hover:bg-stone-300 text-[#1E3B2E] border border-stone-300/60 flex items-center gap-1.5"
-              >
-                <span>{lang === "en" ? "አማርኛ (Amharic)" : "English"}</span>
-              </button>
+              <div className="flex items-center gap-1">
+                {(
+                  [
+                    { code: "en", label: "EN" },
+                    { code: "am", label: "አማ" },
+                    { code: "om", label: "OM" },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.code}
+                    type="button"
+                    onClick={() => setLang(item.code)}
+                    className={`text-xs font-bold px-2.5 py-1 rounded-full border transition-colors ${
+                      lang === item.code
+                        ? "bg-[#1E3B2E] text-white border-[#1E3B2E]"
+                        : "bg-stone-200/80 text-[#1E3B2E] border-stone-300/60"
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* Navigation Links */}
@@ -383,9 +381,18 @@ export default function Navbar() {
                     onClick={() => setMobileMenuOpen(false)}
                     className="text-xs font-bold text-center py-2 px-3 rounded-xl bg-stone-200/60 hover:bg-stone-200 text-stone-800"
                   >
-                    My Profile
+                    {t.nav_edit_profile}
                   </Link>
                 </div>
+
+                <Link
+                  href="/help"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="text-xs font-bold text-center py-2 px-3 rounded-xl bg-[#8C4B31]/10 hover:bg-[#8C4B31]/20 text-[#8C4B31] flex items-center justify-center gap-1.5"
+                >
+                  <HelpCircle size={13} />
+                  <span>{t.nav_help}</span>
+                </Link>
 
                 <button
                   onClick={async () => {

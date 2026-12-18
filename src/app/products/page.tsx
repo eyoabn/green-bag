@@ -17,7 +17,6 @@ import {
   ShoppingBag
 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
-import { useCart } from "@/context/CartContext";
 import { PRODUCT_TYPE_LABELS, studioLink, type ProductType } from "@/utils/productTypes";
 
 export interface Product {
@@ -45,8 +44,6 @@ export interface Product {
 
 export default function ProductsPage() {
   const { t, lang } = useLanguage();
-  const isAm = lang === "am";
-  const { addItem, setIsCartOpen } = useCart();
   const [productsList, setProductsList] = useState<Product[]>([]);
   const [categories, setCategories] = useState<string[]>(["All"]);
   const [loading, setLoading] = useState(true);
@@ -214,7 +211,7 @@ export default function ProductsPage() {
         <div className="flex items-center gap-2 overflow-x-auto pb-3 mb-3 border-b border-stone-200 hide-scrollbar">
           {(
             [
-              { id: "all", en: "All Packaging", am: "ሁሉም ምርቶች" },
+              { id: "all", en: "All Packaging", am: "ሁሉም ምርቶች", om: "Paakeejingii Hunda" },
               { id: "paper_bag", ...PRODUCT_TYPE_LABELS.paper_bag },
               { id: "corrugated_box", ...PRODUCT_TYPE_LABELS.corrugated_box },
               { id: "safety_box", ...PRODUCT_TYPE_LABELS.safety_box },
@@ -233,7 +230,7 @@ export default function ProductsPage() {
                   : "bg-white text-stone-700 hover:bg-stone-100 border border-[#d9d2c7]"
               }`}
             >
-              {isAm ? tab.am : tab.en}
+              {tab[lang]}
             </button>
           ))}
         </div>
@@ -311,7 +308,7 @@ export default function ProductsPage() {
                 <div className="relative h-40 bg-stone-100 overflow-hidden w-full">
                   <img src={product.image} alt={product.name} className="w-full h-full object-cover" />
                   <span className="absolute bottom-2 right-2 text-[8px] font-bold text-white bg-[#1E3B2E]/85 backdrop-blur-xs px-2 py-0.5 rounded-full border border-white/30">
-                    {PRODUCT_TYPE_LABELS[product.product_type || "paper_bag"][isAm ? "am" : "en"]}
+                    {PRODUCT_TYPE_LABELS[product.product_type || "paper_bag"][lang]}
                   </span>
                 </div>
                 <div className="p-2.5 flex flex-col justify-between flex-1">
@@ -445,39 +442,19 @@ export default function ProductsPage() {
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
-                      {!product.is_client_work && product.is_available !== false && (product.stock_quantity ?? 0) > 0 && product.price > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            addItem(
-                              {
-                                id: product.id,
-                                 productId: product.id,
-                                 product_type: product.product_type,
-                                 specs_json: product.specs_json,
-                                name: product.name,
-                                price: product.price,
-                                image: product.image,
-                                category: product.category,
-                                stock_quantity: product.stock_quantity ?? undefined,
-                                bundleSize: product.bundleSize,
-                              },
-                              1
-                            );
-                            setIsCartOpen(true);
-                          }}
-                          className="p-2 rounded-full border border-[#1E3B2E]/25 bg-[#FAF7F2] hover:bg-[#1E3B2E] text-[#1E3B2E] hover:text-white transition-all cursor-pointer"
-                          title="Add to Cart"
-                          aria-label={`Add ${product.name} to cart`}
-                        >
-                          <ShoppingBag size={13} />
-                        </button>
-                      )}
+                      <Link
+                        href={studioLink(product)}
+                        className="px-3 py-2 rounded-full border border-[#1E3B2E]/25 bg-[#FAF7F2] hover:bg-[#1E3B2E] text-[#1E3B2E] hover:text-white text-[11px] font-bold transition-all flex items-center gap-1"
+                        title={t.products_commission_similar}
+                      >
+                        <PenTool size={12} />
+                        <span className="hidden sm:inline">{t.products_commission_similar}</span>
+                      </Link>
                       <Link 
                         href={`/products/${product.id}`}
                         className="px-4 py-2 rounded-full bg-[#1E3B2E] hover:bg-[#8C4B31] text-white text-xs font-bold transition-all flex items-center gap-1.5"
                       >
-                        <span>{product.is_client_work ? "View Showcase" : "Order / Specs"}</span>
+                        <span>{t.catalog_view_details}</span>
                         <ArrowRight size={12} />
                       </Link>
                     </div>
@@ -581,50 +558,15 @@ export default function ProductsPage() {
             </div>
             <div className="sheet-action pt-3 border-t border-stone-200 gap-2">
               <div>
-                <span>{selectedMobileProduct.is_client_work ? "Similar design" : "Catalog price"}</span>
-                <strong>
-                  {selectedMobileProduct.is_client_work
-                    ? "Request quote"
-                    : `${selectedMobileProduct.price} ETB`}
-                </strong>
+                <span>{t.showcase_client_label}</span>
+                <strong>{t.products_client_badge}</strong>
               </div>
               <div className="flex items-center gap-2">
-                {!selectedMobileProduct.is_client_work &&
-                  selectedMobileProduct.is_available !== false &&
-                  (selectedMobileProduct.stock_quantity ?? 0) > 0 &&
-                  selectedMobileProduct.price > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        addItem(
-                          {
-                            id: selectedMobileProduct.id,
-                             productId: selectedMobileProduct.id,
-                             product_type: selectedMobileProduct.product_type,
-                             specs_json: selectedMobileProduct.specs_json,
-                            name: selectedMobileProduct.name,
-                            price: selectedMobileProduct.price,
-                            image: selectedMobileProduct.image,
-                            category: selectedMobileProduct.category,
-                            stock_quantity: selectedMobileProduct.stock_quantity ?? undefined,
-                            bundleSize: selectedMobileProduct.bundleSize,
-                          },
-                          1
-                        );
-                        setSelectedMobileProduct(null);
-                        setIsCartOpen(true);
-                      }}
-                      className="px-4 py-3 rounded-xl bg-[#1E3B2E] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <ShoppingBag size={14} />
-                      <span>Add</span>
-                    </button>
-                  )}
                 <Link
                   href={studioLink(selectedMobileProduct)}
                   className="btn-primary text-xs py-3 px-4 rounded-xl flex items-center justify-center gap-1.5"
                 >
-                  <span>Commission</span>
+                  <span>{t.products_commission_similar}</span>
                   <ArrowRight size={14} />
                 </Link>
               </div>

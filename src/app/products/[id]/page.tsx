@@ -23,7 +23,6 @@ import {
   Check
 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
-import { useCart } from "@/context/CartContext";
 import { normalizeProductType, studioLink, type ProductType } from "@/utils/productTypes";
 import BoxPreview from "@/components/BoxPreview";
 
@@ -53,7 +52,6 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
   const resolvedParams = use(params);
   const productId = resolvedParams.id;
   const { lang, t } = useLanguage();
-  const { addItem, setIsCartOpen } = useCart();
 
   const [product, setProduct] = useState<ProductDetail | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -61,8 +59,6 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
   const [attempt,setAttempt]=useState(0);
   const [selectedImage, setSelectedImage] = useState<string>("/images/photo_6_2026-09-05_00-36-03.jpg");
   const [lightboxOpen, setLightboxOpen] = useState<boolean>(false);
-  const [cartQty, setCartQty] = useState<number>(1);
-  const [addedToCart, setAddedToCart] = useState<boolean>(false);
 
   useEffect(() => {
     const abort=new AbortController();
@@ -248,111 +244,25 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
                 </p>
               </div>
 
-              {/* Direct Stock vs Client Showcase Notice */}
-              {product.is_client_work ? (
-                <div className="p-4 rounded-2xl bg-[#FAF7F2] border border-amber-200/80 text-xs text-stone-700 flex items-start gap-3">
-                  <ShieldCheck size={18} className="text-[#8C4B31] shrink-0 mt-0.5" />
-                  <div className="leading-relaxed">
-                    <span className="font-bold text-stone-900 block mb-0.5">
-                      {lang === "am" ? "የደንበኛ ማሸጊያ ሾውኬዝ (ለቀጥታ ሽያጭ የቀረበ አይደለም)" : "Client Case Study (Showcase Only — Not for Direct Retail Sale)"}
-                    </span>
-                    <span>
-                      {lang === "am"
-                        ? "ይህ ማሸጊያ ለተወሰነ የኢትዮጵያ ደንበኛ በልዩ ትዕዛዝ የተመረተ ነው። የደንበኛውን የብራንድ ጥበቃ በመከተል በሌላ ሰው ሎጎ የተሰራ ቦርሳ ለቀጥታ ሽያጭ አይቀርብም። ይልቁንስ ይህንን ተመሳሳይ መዋቅር በራስዎ ሎጎ እና መጠን ማዘዝ ይችላሉ።"
-                        : "This packaging was custom-manufactured exclusively for our partner client. To protect brand trademarks, arbitrary retail sales cannot be placed for this branded packaging. You can commission this exact structural profile custom-manufactured with your own company logo."}
-                    </span>
-                  </div>
+              {/* Showcase Exclusivity Notice */}
+              <div className="p-4 rounded-2xl bg-[#FAF7F2] border border-amber-200/80 text-xs text-stone-700 flex items-start gap-3">
+                <ShieldCheck size={18} className="text-[#8C4B31] shrink-0 mt-0.5" />
+                <div className="leading-relaxed">
+                  <span className="font-bold text-stone-900 block mb-0.5">
+                    {t.showcase_exclusivity_title}
+                  </span>
+                  <span>
+                    {t.showcase_exclusivity_desc}
+                  </span>
                 </div>
-              ) : (
-                product.is_available && (product.stock_quantity ?? 0) > 0 && product.price > 0 && (
-                  <div className="p-5 rounded-3xl bg-white border border-emerald-200/90 shadow-xs space-y-4">
-                    <div className="flex items-center justify-between flex-wrap gap-2">
-                      <div>
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 block">
-                          Catalog selection
-                        </span>
-                        <h3 className="font-serif text-lg font-bold text-stone-900">
-                          {lang === "am" ? "የማሸጊያ ምርጫ" : "Save this format for a design request"}
-                        </h3>
-                      </div>
-                      <span className="text-xs font-bold text-stone-600 bg-stone-100 px-3 py-1 rounded-full">
-                        {product.stock_quantity} {lang === "am" ? "በመጋዘን አለ" : "in stock"}
-                      </span>
-                    </div>
-
-                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-                      <div className="inline-flex items-center justify-between sm:justify-start gap-3 bg-[#FAF7F2] border border-stone-200 rounded-full px-3 py-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setCartQty((q) => Math.max(1, q - 1))}
-                          className="w-7 h-7 rounded-full hover:bg-stone-200 flex items-center justify-center text-stone-700 cursor-pointer"
-                          aria-label="Decrease quantity"
-                        >
-                          <Minus size={14} />
-                        </button>
-                        <input
-                          type="number"
-                          min={1}
-                          max={product.stock_quantity || 1000}
-                          value={cartQty}
-                          onChange={(e) => {
-                            const val = parseInt(e.target.value || "1", 10);
-                            setCartQty(Math.max(1, Math.min(product.stock_quantity || 1000, Number.isFinite(val) ? val : 1)));
-                          }}
-                          className="w-14 text-center bg-transparent text-sm font-bold text-stone-900 focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setCartQty((q) => Math.min(product.stock_quantity || 1000, q + 1))}
-                          className="w-7 h-7 rounded-full hover:bg-stone-200 flex items-center justify-center text-stone-700 cursor-pointer"
-                          aria-label="Increase quantity"
-                        >
-                          <Plus size={14} />
-                        </button>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          addItem(
-                            {
-                              id: product.id,
-                               productId: product.id,
-                               product_type: product.product_type,
-                               specs_json: product.specs,
-                              name: product.name,
-                              price: product.price,
-                              image: product.image,
-                              category: product.category,
-                              stock_quantity: product.stock_quantity,
-                              bundleSize: product.bundleSize,
-                            },
-                            cartQty
-                          );
-                          setAddedToCart(true);
-                          setTimeout(() => setAddedToCart(false), 1800);
-                          setIsCartOpen(true);
-                        }}
-                        className="flex-1 py-3.5 px-6 rounded-full bg-[#1E3B2E] hover:bg-[#152a21] text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-all shadow-sm cursor-pointer"
-                      >
-                        {addedToCart ? <Check size={15} /> : <ShoppingBag size={15} />}
-                        <span>
-                          {addedToCart
-                            ? (lang === "am" ? "ወደ ጋሪ ተጨምሯል" : "Added to Cart")
-                            : `${lang === "am" ? "ወደ ጋሪ ጨምር" : "Add to Cart"} • ${(product.price * cartQty).toLocaleString()} ETB`}
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-                )
-              )}
+              </div>
 
               {/* Technical Engineering Specifications Grid */}
               {product.product_type !== "paper_bag" ? <BoxPreview type={product.product_type} length={Number(product.specs.length_mm) || undefined} width={Number(product.specs.width_mm) || undefined} height={Number(product.specs.height_mm) || undefined} flute={product.specs.flute_grade} closure={product.specs.closure_type} capacity={product.specs.capacity} brand={product.name}/> : <>
               <div className="space-y-2">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-stone-700 flex items-center gap-1.5">
                   <Layers size={14} className="text-[#1E3B2E]" />
-                  <span>{lang === "am" ? "የቴክኒክ ዝርዝሮች" : "Engineering Specifications"}</span>
+                  <span>{t.showcase_specs_title}</span>
                 </h3>
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
@@ -399,14 +309,12 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
                 <div className="flex items-center gap-2">
                   <Sparkles size={18} className="text-[#E0B382]" />
                   <h3 className="font-serif text-lg font-bold text-white">
-                    {lang === "am" ? "የራስዎን ብጁ ባች በብራንድዎ ያመርቱ" : "Commission Your Brand's Custom Batch"}
+                    {t.showcase_commission_box_title}
                   </h3>
                 </div>
 
                 <p className="text-xs text-emerald-100/90 leading-relaxed">
-                  {lang === "am"
-                    ? "ይህንን ተመሳሳይ ጥራት እና መጠን በራስዎ የድርጅት ሎጎ፣ ቀለሞች እና አሻራ ማምረት ይፈልጋሉ? በዲዛይን ስቱዲዮአችን ውስጥ ወዲያውኑ መጠን ይምረጡ፣ ሎጎዎን ይጫኑ እና የዋጋ ግምት ያግኙ።"
-                    : "Want this exact packaging structure custom-branded with your company logo, pantone colors, and tailored dimensions? We manufacture custom production runs for roasters, fashion boutiques, hotels, and retail brands across Ethiopia."}
+                  {t.showcase_commission_box_desc}
                 </p>
 
                 <div className="pt-1">
@@ -415,7 +323,7 @@ export default function ProductDetailPage({ params }: { params: Promise<{ id: st
                       className="w-full py-4 text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 bg-[#8C4B31] hover:bg-[#A3593B] text-white rounded-full transition-all shadow-md cursor-pointer"
                     >
                       <PenTool size={15} />
-                      <span>{lang === "am" ? "ይህንን ዲዛይን በራስዎ ሎጎ ይዘዙ" : "Request Custom Production"}</span>
+                      <span>{t.showcase_commission_btn}</span>
                     </Link>
                   ) : (
                     <button

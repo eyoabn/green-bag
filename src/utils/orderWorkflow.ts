@@ -58,7 +58,10 @@ export async function submitDesign(actorId: string, payload: Record<string, unkn
     await client.query("BEGIN");
     const stamp=buildStageHistoryEntry({stage:"new",fromStatus:null,toStatus:"new",changedBy:actorId,note:"Design submitted for factory review."});
     const {rows:[design]}=await client.query(`INSERT INTO public.designs(submitted_by,title,product_type,file_path,description,quantity,dimensions,gsm,handle_type,print_finish,urgency,specs_json,status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'new') RETURNING *`,[actorId,brief.title,brief.product_type,brief.file_path,brief.description,brief.quantity,brief.dimensions,brief.gsm,brief.handle_type,brief.print_finish,brief.urgency,JSON.stringify({...brief.specs_json,stage_history:[stamp]})]);
-    await persistMessages(client,[{target:"admins",title:"New design to review",body:`${brief.title} · ${brief.quantity}`,link:`/admin/designs?id=${design.id}`}]);
+    await persistMessages(client,[
+      {target:"admins",title:"New design to review",body:`${brief.title} · ${brief.quantity}`,link:`/admin/designs?id=${design.id}`},
+      {target:"user",userId:actorId,title:"Design request submitted",body:`Your brief "${brief.title}" (${brief.quantity}) has been received for factory review.`,link:`/dashboard/designs?id=${design.id}`},
+    ]);
     await client.query("COMMIT");
     return design;
   } catch(e) {await client.query("ROLLBACK");throw e;} finally {client.release();}
@@ -319,6 +322,13 @@ export async function executeOrderTransition(params: {
         body: `${actorName || "Customer"} submitted payment receipt for verification.`,
         link: `/admin/payments?order=${order.id}`,
       });
+      notifications.push({
+        target: "user",
+        userId: order.buyer_id,
+        title: `Payment Receipt Received: ${order.order_number}`,
+        body: "We received your payment receipt and will verify it shortly.",
+        link: `/dashboard/orders/${order.id}`,
+      });
     } else if (actorRole === "admin") {
       notifications.push({
         target: "user",
@@ -331,6 +341,12 @@ export async function executeOrderTransition(params: {
             ? `Your payment of ${Number(order.total_price).toLocaleString()} ETB has been verified. Production will begin shortly!`
             : `Order status has progressed to ${resolvedTarget.replace("_", " ")}.`,
         link: `/dashboard/orders/${order.id}`,
+      });
+      notifications.push({
+        target: "admins",
+        title: `Order ${order.order_number} Updated: ${resolvedTarget.toUpperCase()}`,
+        body: `${actorName || "Admin"} updated order ${order.order_number} to ${resolvedTarget.replace("_", " ")}.`,
+        link: `/admin/orders?id=${order.id}`,
       });
     }
 

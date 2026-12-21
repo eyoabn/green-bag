@@ -11,7 +11,7 @@ export async function POST(request: NextRequest) {
   const input = await request.json().catch(() => null);
   const proof = z.object({
     flow: z.union([z.uuid(), z.literal(""), z.null()]).optional(),
-    code: z.string().min(1).max(512),
+    code: z.string().min(1).max(2048),
   }).safeParse(input);
   if (!proof.success) return NextResponse.json({ error: "Open the link from your reset email or request a new one." }, { status: 401 });
   const password = z.string().min(8).max(128).safeParse(input.password);

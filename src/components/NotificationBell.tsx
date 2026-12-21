@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bell, Check, ExternalLink, ArrowRight } from "lucide-react";
+import { Bell, ExternalLink, ArrowRight, Volume2, VolumeX } from "lucide-react";
 import { createClient } from "@/utils/supabase/client";
 import { sanitizeRelativeRedirect } from "@/utils/validation";
 
@@ -18,13 +18,53 @@ export interface NotificationItem {
   created_at: string;
 }
 
+const SOUND_PREF_KEY = "notif_sound_enabled";
+
+/** Plays a short 440 Hz tone using the Web Audio API — no external asset needed. */
+function playNotificationSound() {
+  try {
+    const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(880, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(440, ctx.currentTime + 0.15);
+    gain.gain.setValueAtTime(0.25, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
+    osc.start(ctx.currentTime);
+    osc.stop(ctx.currentTime + 0.4);
+    osc.onended = () => ctx.close();
+  } catch {
+    // Audio not supported — silently ignore
+  }
+}
+
 export default function NotificationBell() {
   const router = useRouter();
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [isOpen, setIsOpen] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
+  const [soundEnabled, setSoundEnabled] = useState(() => {
+    if (typeof window === "undefined") return true;
+    const stored = localStorage.getItem(SOUND_PREF_KEY);
+    return stored === null ? true : stored !== "false";
+  });
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const isFirstLoad = useRef(true);
+
+  // No separate useEffect needed — initial value is read in useState initializer above
+
+  const toggleSound = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      localStorage.setItem(SOUND_PREF_KEY, String(next));
+      return next;
+    });
+  };
 
   const loadNotifications = async () => {
     try {
@@ -47,7 +87,7 @@ export default function NotificationBell() {
     supabase.auth.getUser().then(({ data: { user } }) => {
       if (!isMounted || !user) return;
       setUserId(user.id);
-      loadNotifications();
+      loadNotifications().then(() => { isFirstLoad.current = false; });
 
       // Subscribe to Supabase Realtime for this user's notifications with unique channel ID
       channel = supabase
@@ -75,6 +115,13 @@ export default function NotificationBell() {
             setNotifications((prev) => [newNotif, ...prev.filter((n) => n.id !== raw.id)]);
             if (!newNotif.is_read) {
               setUnreadCount((c) => c + 1);
+              // Only play sound for new notifications received after initial load
+              if (!isFirstLoad.current) {
+                setSoundEnabled((enabled) => {
+                  if (enabled) playNotificationSound();
+                  return enabled;
+                });
+              }
             }
           }
         )
@@ -196,15 +243,27 @@ export default function NotificationBell() {
               )}
             </div>
 
-            {unreadCount > 0 && (
+            <div className="flex items-center gap-2">
+              {/* Sound toggle */}
               <button
-                data-testid="mark-all-read"
-                onClick={handleMarkAllRead}
-                className="text-[11px] font-bold text-[#8C4B31] hover:underline cursor-pointer"
+                onClick={toggleSound}
+                title={soundEnabled ? "Mute notification sounds" : "Enable notification sounds"}
+                className="p-1.5 rounded-full hover:bg-stone-200 transition-colors text-stone-500 hover:text-stone-900 cursor-pointer"
+                aria-label={soundEnabled ? "Mute notification sounds" : "Enable notification sounds"}
               >
-                Mark all read
+                {soundEnabled ? <Volume2 size={14} /> : <VolumeX size={14} className="text-stone-400" />}
               </button>
-            )}
+
+              {unreadCount > 0 && (
+                <button
+                  data-testid="mark-all-read"
+                  onClick={handleMarkAllRead}
+                  className="text-[11px] font-bold text-[#8C4B31] hover:underline cursor-pointer"
+                >
+                  Mark all read
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="max-h-80 overflow-y-auto divide-y divide-stone-100">

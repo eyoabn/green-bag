@@ -27,49 +27,131 @@ export function resolveTrackingUrl(link: string): string {
   }
 }
 
+/** Returns a status badge colour pair [background, text] for use in HTML emails. */
+function statusColors(title: string): [string, string] {
+  const t = title.toLowerCase();
+  if (t.includes("approved") || t.includes("confirmed") || t.includes("accepted") || t.includes("delivered") || t.includes("complete")) return ["#d1fae5", "#064e3b"];
+  if (t.includes("reject") || t.includes("cancel") || t.includes("declin")) return ["#fee2e2", "#7f1d1d"];
+  if (t.includes("pending") || t.includes("wait") || t.includes("review") || t.includes("requested")) return ["#fef9c3", "#713f12"];
+  if (t.includes("shipped") || t.includes("transit") || t.includes("dispatch")) return ["#dbeafe", "#1e3a8a"];
+  return ["#f3f4f6", "#111827"];
+}
+
 export function buildTrackingEmail({
   title,
   body,
   link,
   recipientType,
+  orderNumber,
+  amount,
 }: {
   title: string;
   body: string;
   link: string;
   recipientType: "customer" | "admin";
+  orderNumber?: string;
+  amount?: string | number;
 }): { subject: string; text: string; html: string } {
   const trackingUrl = resolveTrackingUrl(link || (recipientType === "admin" ? "/admin/orders" : "/dashboard/orders"));
   const subject = `[Arenguade Packaging] ${title}`;
-  const ctaLabel = recipientType === "admin" ? "Open Admin Tracking" : "Track Your Order";
+  const ctaLabel = recipientType === "admin" ? "Open Admin Dashboard" : "Track Your Order";
+  const [badgeBg, badgeText] = statusColors(title);
+  const year = new Date().getFullYear();
+  const amountLine = amount ? `<p style="margin:12px 0 0;font-size:13px;color:#44403c;"><strong>Amount:</strong> ${escapeHtml(String(amount))} ETB</p>` : "";
+  const orderLine = orderNumber ? `<p style="margin:4px 0 0;font-size:13px;color:#44403c;"><strong>Order:</strong> ${escapeHtml(orderNumber)}</p>` : "";
 
-  const text = `${title}\n\n${body}\n\n${ctaLabel}: ${trackingUrl}\n\nEthiopia Arenguade Paper Product`;
+  const text = [
+    `${title}`,
+    orderNumber ? `Order: ${orderNumber}` : "",
+    amount ? `Amount: ${amount} ETB` : "",
+    "",
+    body,
+    "",
+    `${ctaLabel}: ${trackingUrl}`,
+    "",
+    "---",
+    "Green Packaging Ethiopia · Ethiopia Arenguade Paper Product",
+    "Addis Ababa · help@arenguade.com",
+  ].filter(l => l !== null).join("\n");
 
-  const html = `
-    <div style="font-family: 'Segoe UI', Arial, sans-serif; background-color: #FAF7F2; padding: 32px 16px; color: #1c1917;">
-      <div style="max-width: 560px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e7e5e4; border-radius: 20px; overflow: hidden;">
-        <div style="background-color: #1E3B2E; padding: 24px 28px; color: #ffffff;">
-          <div style="font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: #E0B382; font-weight: 700;">
-            Ethiopia Arenguade Paper Product
-          </div>
-          <h1 style="margin: 8px 0 0; font-size: 20px; line-height: 1.3; font-weight: 700; color: #ffffff;">
-            ${escapeHtml(title)}
-          </h1>
-        </div>
-        <div style="padding: 28px;">
-          <p style="margin: 0 0 20px; font-size: 14px; line-height: 1.6; color: #44403c;">
-            ${escapeHtml(body)}
-          </p>
-          <a href="${escapeHtml(trackingUrl)}"
-             style="display: inline-block; background-color: #8C4B31; color: #ffffff; text-decoration: none; font-size: 13px; font-weight: 700; padding: 12px 24px; border-radius: 9999px;">
-            ${escapeHtml(ctaLabel)} &rarr;
-          </a>
-          <p style="margin: 20px 0 0; font-size: 11px; color: #78716c; word-break: break-all;">
-            Direct link: <a href="${escapeHtml(trackingUrl)}" style="color: #1E3B2E;">${escapeHtml(trackingUrl)}</a>
-          </p>
-        </div>
-      </div>
-    </div>
-  `.trim();
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title></head>
+<body style="margin:0;padding:0;background-color:#F5F0E8;font-family:'Segoe UI',Arial,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background:#F5F0E8;padding:32px 16px;">
+    <tr><td align="center">
+      <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="max-width:580px;background:#ffffff;border-radius:20px;overflow:hidden;border:1px solid #e5ddd0;box-shadow:0 4px 24px rgba(0,0,0,0.07);">
+
+        <!-- Header -->
+        <tr>
+          <td style="background:#1E3B2E;padding:28px 32px;">
+            <table width="100%" cellpadding="0" cellspacing="0" role="presentation">
+              <tr>
+                <td>
+                  <p style="margin:0;font-size:11px;letter-spacing:0.15em;text-transform:uppercase;color:#E0B382;font-weight:700;">Ethiopia Arenguade Paper Product</p>
+                  <h1 style="margin:8px 0 0;font-size:22px;line-height:1.3;font-weight:700;color:#ffffff;font-family:Georgia,serif;">${escapeHtml(title)}</h1>
+                </td>
+                <td align="right" style="padding-left:16px;vertical-align:top;">
+                  <span style="display:inline-block;background:${badgeBg};color:${badgeText};font-size:11px;font-weight:700;padding:5px 12px;border-radius:9999px;letter-spacing:0.08em;text-transform:uppercase;white-space:nowrap;">${recipientType === "admin" ? "🔔 Admin" : "📦 Update"}</span>
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+
+        <!-- Body -->
+        <tr>
+          <td style="padding:28px 32px 20px;">
+            ${orderLine}
+            ${amountLine}
+            <p style="margin:${(orderNumber || amount) ? "16px" : "0"} 0 0;font-size:14px;line-height:1.75;color:#44403c;">${escapeHtml(body)}</p>
+
+            <!-- CTA Button -->
+            <table cellpadding="0" cellspacing="0" role="presentation" style="margin-top:24px;">
+              <tr>
+                <td style="border-radius:9999px;background:#8C4B31;">
+                  <a href="${escapeHtml(trackingUrl)}"
+                     style="display:inline-block;padding:13px 28px;border-radius:9999px;background:#8C4B31;color:#ffffff;text-decoration:none;font-size:13px;font-weight:700;letter-spacing:0.04em;">
+                    ${escapeHtml(ctaLabel)} &rarr;
+                  </a>
+                </td>
+              </tr>
+            </table>
+
+            <p style="margin:20px 0 0;font-size:11px;color:#a8a29e;word-break:break-all;">
+              If the button doesn't work, copy this link: <a href="${escapeHtml(trackingUrl)}" style="color:#1E3B2E;">${escapeHtml(trackingUrl)}</a>
+            </p>
+          </td>
+        </tr>
+
+        <!-- Divider -->
+        <tr><td style="padding:0 32px;"><hr style="border:0;border-top:1px solid #f0ece4;margin:0;"></td></tr>
+
+        <!-- Footer -->
+        <tr>
+          <td style="padding:20px 32px 24px;">
+            <table width="100%" cellpadding="0" cellspacing="0" role="presentation">
+              <tr>
+                <td>
+                  <p style="margin:0;font-size:12px;color:#78716c;line-height:1.6;">
+                    <strong style="color:#1E3B2E;">Green Packaging Ethiopia</strong><br>
+                    Ethiopia Arenguade Paper Product<br>
+                    Addis Ababa, Ethiopia
+                  </p>
+                </td>
+                <td align="right" style="vertical-align:bottom;">
+                  <p style="margin:0;font-size:11px;color:#a8a29e;">&copy; ${year} Arenguade</p>
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>`.trim();
 
   return { subject, text, html };
 }
@@ -154,6 +236,8 @@ export async function dispatchNotificationEmails(
     title: string;
     body: string;
     link: string;
+    orderNumber?: string;
+    amount?: string | number;
   }>
 ): Promise<void> {
   if (!messages || messages.length === 0) return;
@@ -190,6 +274,8 @@ export async function dispatchNotificationEmails(
             body: n.body,
             link: n.link,
             recipientType: "admin",
+            orderNumber: n.orderNumber,
+            amount: n.amount,
           });
           await sendEmail({ to: adminEmails, ...emailContent });
         }
@@ -205,6 +291,8 @@ export async function dispatchNotificationEmails(
             body: n.body,
             link: n.link,
             recipientType: "customer",
+            orderNumber: n.orderNumber,
+            amount: n.amount,
           });
           await sendEmail({ to: userEmail, ...emailContent });
         }

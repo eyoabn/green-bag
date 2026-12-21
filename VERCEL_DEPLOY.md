@@ -42,3 +42,18 @@ Output directory: `.next` (Next.js default — leave as auto-detect)
 
 ## Explaining the npm Warning
 The line `npm warn install-scripts 1 package has install scripts not yet covered by allowScripts` is a **harmless npm 10+ informational warning**. It does not break or fail the build. Your actual build failure is caused by missing environment variables, not this warning.
+
+## Password Recovery — Supabase URL Allowlist (REQUIRED FIX)
+
+If recovery emails are landing users on the homepage with a `#access_token=...` hash in the URL instead of `/reset-password`, it means the redirect URL is not on the Supabase allowlist. Fix:
+
+1. Go to **Supabase Dashboard → Authentication → URL Configuration**.
+2. Set **Site URL** to your `NEXT_PUBLIC_SITE_URL` (e.g. `http://localhost:3000` for dev, `https://yourdomain.com` for production).
+3. Under **Redirect URLs**, add ALL of these:
+   - `http://localhost:3000/reset-password`
+   - `http://localhost:3000/reset-password?flow=*`
+   - `https://yourdomain.com/reset-password`
+   - `https://yourdomain.com/reset-password?flow=*`
+4. Also ensure `NEXT_PUBLIC_SITE_URL=http://localhost:3000` is set in your `.env.local` (already added).
+
+The app now also handles the hash-fragment fallback automatically — `AuthHashHandler` detects `#access_token=...` on any page and redirects the user to `/reset-password` with the token as a query param. The reset page then completes the flow. Both flows (PKCE and implicit) now work.

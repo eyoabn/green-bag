@@ -1,7 +1,15 @@
 import type { PoolClient } from "pg";
 import { dispatchNotificationEmails } from "@/utils/email";
 
-export interface WorkflowMessage { target: "user" | "admins"; userId?: string; title: string; body: string; link: string }
+export interface WorkflowMessage {
+  target: "user" | "admins";
+  userId?: string;
+  title: string;
+  body: string;
+  link: string;
+  orderNumber?: string;
+  amount?: string | number;
+}
 
 export async function persistMessages(client: Pick<PoolClient,"query">, messages: WorkflowMessage[]) {
   for (const n of messages) {

@@ -33,6 +33,8 @@ export interface PendingNotification {
   title: string;
   body: string;
   link: string;
+  orderNumber?: string;
+  amount?: string | number;
 }
 
 export interface OrderTransitionResult {
@@ -322,6 +324,8 @@ export async function executeOrderTransition(params: {
         title: `Payment Receipt Uploaded: ${order.order_number}`,
         body: `${actorName || "Customer"} submitted payment receipt for verification.`,
         link: `/admin/payments?order=${order.id}`,
+        orderNumber: order.order_number,
+        amount: Number(order.total_price).toLocaleString(),
       });
       notifications.push({
         target: "user",
@@ -329,6 +333,8 @@ export async function executeOrderTransition(params: {
         title: `Payment Receipt Received: ${order.order_number}`,
         body: "We received your payment receipt and will verify it shortly.",
         link: `/dashboard/orders/${order.id}`,
+        orderNumber: order.order_number,
+        amount: Number(order.total_price).toLocaleString(),
       });
     } else if (actorRole === "admin") {
       notifications.push({
@@ -342,12 +348,16 @@ export async function executeOrderTransition(params: {
             ? `Your payment of ${Number(order.total_price).toLocaleString()} ETB has been verified. Production will begin shortly!`
             : `Order status has progressed to ${resolvedTarget.replace("_", " ")}.`,
         link: `/dashboard/orders/${order.id}`,
+        orderNumber: order.order_number,
+        amount: Number(order.total_price).toLocaleString(),
       });
       notifications.push({
         target: "admins",
         title: `Order ${order.order_number} Updated: ${resolvedTarget.toUpperCase()}`,
         body: `${actorName || "Admin"} updated order ${order.order_number} to ${resolvedTarget.replace("_", " ")}.`,
         link: `/admin/orders?id=${order.id}`,
+        orderNumber: order.order_number,
+        amount: Number(order.total_price).toLocaleString(),
       });
     }
 

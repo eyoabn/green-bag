@@ -42,6 +42,8 @@ export async function POST(request: NextRequest) {
     const result=rows[0].result;
     await logAuditEvent({actorId:admin.id,action:"ORDER_CREATED_ON_BEHALF",entity:"orders",entityId:result.order_id});
     await notifyUser({userId:b.buyerId,title:`Stock order ${result.order_number}`,body:"The factory recorded a stock order for you.",link:`/dashboard/orders/${result.order_id}`});
+    const { notifyAdmins } = await import("@/utils/notifications");
+    await notifyAdmins({title:`New Stock Order: ${result.order_number}`,body:`Admin ${admin.full_name||admin.id} created stock order ${result.order_number} for a customer. Total: ${Number(result.total_price).toLocaleString()} ETB.`,link:`/admin/orders?id=${result.order_id}`});
     return NextResponse.json({success:true,orderNumber:result.order_number,totalPrice:Number(result.total_price),order:{id:result.order_id,order_number:result.order_number,total_price:result.total_price,status:result.status}});
   } catch (e) { return failure(e,"Could not create the stock order."); }
 }

@@ -11,16 +11,23 @@ function ResetForm() {
   const params = useSearchParams();
   const flow = params.get("flow") || "";
   const code = params.get("code") || "";
+  // Also handle Supabase implicit-flow recovery tokens forwarded from AuthHashHandler
+  const accessToken = params.get("access_token") || "";
+  const type = params.get("type") || "";
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [pending, setPending] = useState(false);
   const [finished, setFinished] = useState(false);
   const [expired, setExpired] = useState(false);
   const [error, setError] = useState("");
-  const hasLink = (!flow || isValidUUID(flow)) && !!code && code.length <= 512 && !params.has("error") && !expired;
+  // A valid link either has: (a) PKCE flow+code, or (b) implicit access_token+recovery type
+  const hasLink = (
+    ((!flow || isValidUUID(flow)) && !!code && code.length <= 2048) ||
+    (!!accessToken && type === "recovery")
+  ) && !params.has("error") && !expired;
 
   useEffect(() => {
-    // Retire legacy implicit links without letting any browser auth client import them.
+    // Strip hash fragment in case user navigated here directly with one
     if (window.location.hash) window.history.replaceState(null, "", window.location.pathname + window.location.search);
   }, []);
 
@@ -33,7 +40,7 @@ function ResetForm() {
     try {
       const res = await fetch("/api/auth/reset-password", {
         method: "POST", credentials: "omit", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ flow, code, password }),
+        body: JSON.stringify({ flow: flow || null, code: code || accessToken, password }),
       });
       const data = await res.json();
       if (res.ok && data.success) {

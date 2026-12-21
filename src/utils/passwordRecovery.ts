@@ -80,6 +80,31 @@ export function sendRecoveryEmail(target: ResetTarget, adminId: string) {
 }
 
 export async function completeRecovery(flow: string | null, code: string, password: string) {
+  // Fast path: if the caller passes a JWT access_token directly (implicit flow fallback),
+  // skip the PKCE exchange and use it directly to set the password.
+  const isJwt = /^[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+$/.test(code) && !flow;
+  if (isJwt) {
+    const updated = await authRequest("user", { password }, code).catch(() => null);
+    if (!updated || updated.status >= 500) throw new RecoveryError("Could not confirm the password update. Try again shortly.", 503);
+    if (updated.status === 401 || updated.status === 403) throw invalidLink();
+    if (!updated.ok) {
+      const reason = await updated.json().catch(() => ({}));
+      throw new RecoveryError(
+        reason.code === "same_password"
+          ? "Choose a password different from your current one."
+          : "That password was not accepted. Try a stronger password.",
+        422
+      );
+    }
+    // Extract user id from JWT payload for audit log
+    try {
+      const payload = JSON.parse(Buffer.from(code.split(".")[1], "base64url").toString("utf8"));
+      return payload.sub as string;
+    } catch {
+      return "unknown";
+    }
+  }
+
   const result = await transaction(async (db) => {
     const codeDigest = digest(code);
     let row: any = null;

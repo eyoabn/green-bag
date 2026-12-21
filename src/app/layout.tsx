@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import { Inter, Playfair_Display } from "next/font/google";
 import SiteFrame from "@/components/SiteFrame";
+import AuthHashHandler from "@/components/AuthHashHandler";
 import { BRAND_ART } from "@/config/brand";
 import { LanguageProvider } from "@/context/LanguageContext";
 import { CurrencyProvider } from "@/components/CurrencyContext";
@@ -69,6 +70,7 @@ export default function RootLayout({
         <LanguageProvider>
           <CurrencyProvider>
             <CartProvider>
+              <AuthHashHandler />
               <SiteFrame>{children}</SiteFrame>
             </CartProvider>
           </CurrencyProvider>

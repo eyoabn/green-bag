@@ -7,7 +7,7 @@ import { BRAND_CONFIG } from "@/config/brand";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { User, ShoppingBag, BookOpen, LogOut, Menu, X, ArrowLeft, Sparkles, Layers, ShieldCheck, ArrowRight, Bell } from "lucide-react";
 import { createClient } from "@/utils/supabase/client";
-import { getCurrentUser, setLocalUser, AppUser } from "@/utils/auth";
+import { getCurrentUser, setLocalUser, signOutUser, AppUser } from "@/utils/auth";
 import { MobileBottomNav } from "@/components/MobileBottomNav";
 import NotificationBell from "@/components/NotificationBell";
 
@@ -32,12 +32,8 @@ function DashboardLayoutContent({ children }: { children: React.ReactNode }) {
   }, []);
 
   const handleSignOut = async () => {
-    try {
-      const supabase = createClient();
-      await supabase.auth.signOut();
-    } catch {}
-    setLocalUser(null);
-    router.push("/login");
+    await signOutUser();
+    window.location.href = "/login";
   };
 
   const navItems = [

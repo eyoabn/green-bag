@@ -19,7 +19,7 @@ import {
   Calendar,
   HelpCircle
 } from "lucide-react";
-import { getCurrentUser, setLocalUser, AppUser } from "@/utils/auth";
+import { getCurrentUser, signOutUser, AppUser } from "@/utils/auth";
 import NotificationBell from "@/components/NotificationBell";
 import { useLanguage } from "@/context/LanguageContext";
 import { BRAND_CONFIG } from "@/config/brand";
@@ -204,8 +204,7 @@ export default function Navbar() {
                     <button
                       onClick={async () => {
                         setUserMenuOpen(false);
-                        await fetch("/api/auth/logout", { method: "POST" });
-                        setLocalUser(null);
+                        await signOutUser();
                         setUser(null);
                         window.location.href = "/login";
                       }}
@@ -397,8 +396,7 @@ export default function Navbar() {
                 <button
                   onClick={async () => {
                     setMobileMenuOpen(false);
-                    await fetch("/api/auth/logout", { method: "POST" });
-                    setLocalUser(null);
+                    await signOutUser();
                     setUser(null);
                     window.location.href = "/login";
                   }}

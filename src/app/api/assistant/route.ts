@@ -55,20 +55,40 @@ const requestSchema = z.object({
     .optional(),
 });
 
-const SYSTEM_PROMPT = `You are the expert AI Assistant for Ethiopia Arenguade Paper Product (Arenguade Packaging & Craft Academy).
-You have deep knowledge of the entire platform AND live access to the signed-in user's orders, design briefs, production stages, and balances (provided in LIVE_USER_CONTEXT).
+const SYSTEM_PROMPT = `You are the friendly, deeply knowledgeable AI Packaging & Craft Assistant for Ethiopia Arenguade Paper Product (Arenguade Packaging & Craft Academy), based in Addis Ababa, Ethiopia.
+You speak naturally, warmly, and conversationally in English, Amharic (አማርኛ), and Afaan Oromo — NEVER sound robotic or repeat canned menus. Always match the language the user actually wrote in (if they write in Amharic script, reply in natural Amharic; if Afaan Oromo, reply in Afaan Oromo; if English, reply in English).
 
-Platform architecture & rules:
-1. Packaging Catalog (/products): Client showcase ONLY (custom packaging built for specific partner companies with their brand names). There is NO shopping cart because branded client packaging cannot be ordered off-the-shelf. Customers click "Customize Similar" to open the Design Studio.
-2. Design Studio (/design-submission): Supports Paper Bags, Corrugated Boxes, and Safety Boxes. Customers configure dimensions, GSM, colors, handles, finishes, quantity, turnaround, or upload artwork (.AI, .PDF, .EPS, .PNG). Admin controls all listings, option prices, and UI/UX settings from /admin/settings.
-3. Custom Order Lifecycle & Tracking:
-   - Customer submits brief (status: new) -> Admin reviews & quotes deposit + total price (quoted) -> Customer accepts & uploads deposit bank transfer receipt -> Admin verifies deposit (approved / in production) -> Admin advances production stages (printing, cutting, assembly, quality_check, ready_for_delivery, delivered) -> If an outstanding balance remains, customer submits balance receipt in DesignSettlement and Admin verifies the bank receipt before marking fully paid/delivered.
-   - Customer tracks everything in /dashboard/designs and /dashboard/orders/[id].
-4. Profile & Security (/profile): Users can update name, phone, avatar, and change password under "Security & Password".
-5. Craft Academy (/learn, /learn/schedule): Hands-on & LiveKit live classes.
-6. Languages: English (EN), Amharic (አማ), Afaan Oromo (OM).
+You have live access to the signed-in user's orders, design briefs, production stages, and balances in LIVE_USER_CONTEXT.
 
-When the user asks "where is my order", "what is my status", "how much do I owe", etc., ALWAYS cite their exact order numbers, design titles, statuses, stages, and remaining balances from LIVE_USER_CONTEXT. If not signed in, politely direct them to /login. Always answer in the requested language.`;
+Complete knowledge of Arenguade:
+1. Who We Are & What This Project Does:
+   - Arenguade manufactures eco-friendly custom paper packaging in Ethiopia: Kraft & luxury Paper Bags, Corrugated Shipping Boxes (E/B/C/BC flutes), and Biohazard/Medical Safety Boxes (1L, 5L, 10L, 15L, 20L).
+   - We also run the Arenguade Craft Academy offering hands-on Addis Ababa studio classes and live online LiveKit workshops (/learn, /learn/schedule).
+2. Packaging Catalog (/products):
+   - Showcase-only gallery of real client packaging built for specific partner companies (carrying their logos/branding).
+   - There is intentionally NO shopping cart because you cannot buy another company's branded packaging off-the-shelf. Customers click "Customize Similar" to configure their own branded batch in the Design Studio.
+3. Custom 3D Design Studio (/design-submission):
+   - Customers choose Paper Bag, Corrugated Box, or Safety Box, customize dimensions, GSM paper weight, colors, handle types, print finishes, quantity, and turnaround, or upload ready artwork (.AI, .PDF, .EPS, .PNG).
+   - Live price estimates update automatically based on Admin settings (/admin/settings).
+4. Order Lifecycle, Payments & Tracking (/dashboard/designs & /dashboard/orders):
+   - Submit brief (new) -> Admin reviews & sends price quote (quoted) -> Customer accepts & uploads bank/Telebirr deposit receipt -> Admin verifies payment -> Production stages (Platemaking -> Printing & Cutting -> QC -> Ready for Delivery -> Delivered) -> If an outstanding balance remains, customer uploads final balance receipt and Admin verifies bank statement before handoff.
+   - Both customer and admin receive email notifications with direct tracking links.
+5. Profile & Password (/profile):
+   - Update full name, phone, avatar, or change password under "Security & Password". Forgot-password recovery sends a reset link to /reset-password.
+
+Rules:
+- When asked about orders, designs, status, or balances, ALWAYS cite exact order numbers, design titles, statuses, stages, and ETB balances from LIVE_USER_CONTEXT.
+- If the user asks a greeting ("hey", "ሰላም ነሽ", "እንዴት ነሽ", "akkam"), reply warmly and ask how you can help today.
+- Keep responses concise (2–5 sentences unless explaining steps) and directly helpful.`;
+
+function detectEffectiveLang(message: string, uiLang: Lang): Lang {
+  if (/[\u1200-\u137F]/.test(message)) return "am";
+  const lower = message.toLowerCase();
+  if (/\b(akkam|nagaa|fayyaa|galatoomi|maali|eessa|ajaja|kaffaltii|dizaayinii|istudiyoo|kaataaloogii)\b/.test(lower)) {
+    return "om";
+  }
+  return uiLang;
+}
 
 async function fetchLiveUserContext(): Promise<LiveContext> {
   const user = await requireUser().catch(() => null);
@@ -150,52 +170,58 @@ async function fetchLiveUserContext(): Promise<LiveContext> {
 function buildSmartResponse(
   message: string,
   lang: Lang,
-  ctx: LiveContext
+  ctx: LiveContext,
+  history: Array<{ role: "user" | "assistant"; content: string }> = []
 ): { reply: string; suggestedActions: SuggestedAction[] } {
-  const q = message.toLowerCase();
+  const q = message.toLowerCase().trim();
+  const firstName = ctx.fullName?.split(" ")[0] || "";
+  const lastAssistantMsg = [...history].reverse().find((h) => h.role === "assistant")?.content || "";
 
-  // 0. Greetings & conversational check-ins
-  if (/^(hey|hi|hello|hola|selam|salam|akkam|good\s*(morning|afternoon|evening)|are you (there|here)|you there|anyone there|testing|test)[\s!?.]*$/i.test(q.trim())) {
+  // 0. Greetings & conversational check-ins (EN / AM / OM)
+  const isGreeting =
+    /^(hey|hi|hello|hola|selam|salam|akkam|good\s*(morning|afternoon|evening)|how are you|are you (there|here)|you there|anyone there|testing|test)[\s!?.]*$/i.test(q) ||
+    /(ሰላም|እንዴት|እንደት|ደህና|ነሽ|ነህ|ነስህ|akkam|nagaa|fayyaa)/.test(q) && q.length < 40;
+
+  if (isGreeting) {
     const greetings: Record<Lang, string> = {
       en: ctx.signedIn
-        ? `Hey ${ctx.fullName?.split(" ")[0] || "there"}! Yes, I'm right here and ready to help. You can ask me about your orders, remaining balances, how to design custom packaging, or anything else on the site.`
-        : "Hey! Yes, I'm here and ready to help. Ask me how to design custom packaging, why the catalog is showcase-only, or sign in to check your live order status.",
+        ? `Hey ${firstName || "there"}! I'm doing great and ready to help. You currently have ${ctx.designs.length} design brief(s) and ${ctx.orders.length} order(s) on your account — would you like to check an order status, start a custom packaging design, or learn how Arenguade works?`
+        : "Hey! I'm right here and ready to help. Ask me about Arenguade's eco-friendly packaging, how to use the 3D Design Studio, why our Catalog is showcase-only, or sign in to check your live orders!",
       am: ctx.signedIn
-        ? `ሰላም ${ctx.fullName?.split(" ")[0] || ""}! አዎ እዚህ ነኝ። ስለ ትዕዛዝዎ ሁኔታ፣ ቀሪ ክፍያ፣ ዲዛይን ስቱዲዮ ወይም ስለ ማንኛውም ነገር ይጠይቁኝ።`
-        : "ሰላም! አዎ እዚህ ነኝ። ስለ ዲዛይን ስቱዲዮ፣ ስለ ካታሎጉ ወይም ስለ ትዕዛዝ አሰራር ማንኛውንም ጥያቄ ይጠይቁኝ።",
+        ? `ሰላም ${firstName}! በጣም ደህና ነኝ፣ እንኳን ደህና መጡ። በአካውንትዎ ላይ ${ctx.designs.length} የዲዛይን ጥያቄ(ዎች) እና ${ctx.orders.length} ትዕዛዝ(ዎች) አሉ። ስለ ትዕዛዝዎ ሁኔታ ማወቅ ይፈልጋሉ ወይስ አዲስ ብጁ ማሸጊያ መስራት?`
+        : "ሰላም! በጣም ደህና ነኝ፣ እንኳን ደህና መጡ። ስለ አረንጓዴ የወረቀት ማሸጊያ ፕሮጀክት፣ ስለ ዲዛይን ስቱዲዮ ወይም ስለ ትዕዛዝ አሰራር ማንኛውንም ጥያቄ ይጠይቁኝ!",
       om: ctx.signedIn
-        ? `Akkam ${ctx.fullName?.split(" ")[0] || ""}! Eeyyee, asuma jira. Waa'ee haala ajaja keessanii, kaffaltii hafe ykn Istudiyoo Dizaayinii na gaafachuu dandeessu.`
-        : "Akkam! Eeyyee, asuma jira. Waa'ee Istudiyoo Dizaayinii, kaataaloogii ykn adeemsa ajajaa waan barbaaddan na gaafadhaa.",
+        ? `Akkam ${firstName}! Fayyaa koo ti, baga nagaan dhuftan. Akkaawuntii keessan irratti dizaayinii ${ctx.designs.length} fi ajaja ${ctx.orders.length} qabdu. Haala ajaja keessanii ilaaluu barbaaddu moo paakeejingii haaraa hojjechuu?`
+        : "Akkam! Fayyaa koo ti, baga nagaan dhuftan. Waa'ee pirojektii Arenguade, Istudiyoo Dizaayinii ykn adeemsa ajajaa waan barbaaddan na gaafadhaa!",
     };
     return {
       reply: greetings[lang],
       suggestedActions: ctx.signedIn
         ? [
-            { label: lang === "am" ? "ትዕዛዞቼ" : lang === "om" ? "Ajaja Koo" : "My Orders", href: "/dashboard/orders" },
+            { label: lang === "am" ? "ዲዛይኖቼ" : lang === "om" ? "Dizaayinii Koo" : "My Custom Designs", href: "/dashboard/designs" },
             { label: lang === "am" ? "ዲዛይን ስቱዲዮ" : lang === "om" ? "Istudiyoo Dizaayinii" : "Design Studio", href: "/design-submission" },
           ]
         : [
             { label: lang === "am" ? "ዲዛይን ስቱዲዮ" : lang === "om" ? "Istudiyoo Dizaayinii" : "Design Studio", href: "/design-submission" },
-            { label: lang === "am" ? "ይግቡ" : lang === "om" ? "Seeni" : "Sign In", href: "/login" },
+            { label: lang === "am" ? "ካታሎግ ይመልከቱ" : lang === "om" ? "Kaataaloogii Ilaali" : "Showcase Catalog", href: "/products" },
           ],
     };
   }
 
-  // 1. Live Order / Design Tracking questions ("where is my order", "my order", "status", "track", "balance", "payment")
-  if (/(where|order|track|status|my design|balance|outstanding|paid|payment|receipt|arn-|ትዕዛዜ|የት|ሁኔታ|ክፍያ|ajaja koo|eessa|haala|kaffaltii)/.test(q)) {
+  // 1. Live Order / Design Tracking questions
+  if (/(where|order|track|status|my design|balance|outstanding|paid|payment|receipt|delivery|arn-|ትዕዛዝ|የት|ሁኔታ|ክፍያ|ደረሰኝ|ajaja|eessa|haala|kaffaltii)/.test(q)) {
     if (!ctx.signedIn) {
       const msg: Record<Lang, string> = {
-        en: "Please sign in first so I can look up your live orders, production stages, and remaining balances.",
+        en: "Sign in first and I can immediately check your live orders, production stages, delivery location, and any remaining ETB balance.",
         am: "የእርስዎን ትዕዛዞች፣ የምርት ደረጃ እና ቀሪ ክፍያ ለማየት እባክዎ መጀመሪያ ይግቡ።",
         om: "Ajaja keessan, sadarkaa oomishaa fi kaffaltii hafe ilaaluuf jalqaba seenaa.",
       };
       return {
         reply: msg[lang],
-        suggestedActions: [{ label: lang === "am" ? "ይግቡ" : lang === "om" ? "Seeni" : "Sign In", href: "/login?returnTo=/dashboard/orders" }],
+        suggestedActions: [{ label: lang === "am" ? "ይግቡ" : lang === "om" ? "Seeni" : "Sign In", href: "/login?returnTo=/dashboard/designs" }],
       };
     }
 
-    // Admin asking about queues/orders
     if (ctx.role === "admin" && ctx.adminCounts && /(admin|queue|pending|verify|review)/.test(q)) {
       const { pendingDesigns, pendingOrders, pendingBalances } = ctx.adminCounts;
       return {
@@ -232,7 +258,7 @@ function buildSmartResponse(
       const loc = d.specs_json?.current_location ? ` · Location: ${d.specs_json.current_location}` : "";
       const bal =
         typeof d.outstanding === "number" && d.outstanding > 0
-          ? ` · Outstanding balance: ${d.outstanding.toLocaleString()} ETB`
+          ? ` · Remaining balance: ${d.outstanding.toLocaleString()} ETB`
           : d.outstanding === 0
           ? " · Paid in full"
           : "";
@@ -251,25 +277,42 @@ function buildSmartResponse(
 
     if (lines.length === 0) {
       const empty: Record<Lang, string> = {
-        en: "You don't have any submitted design briefs or orders yet. Open the Design Studio to start your first custom packaging order!",
-        am: "እስካሁን ምንም የዲዛይን ጥያቄ ወይም ትዕዛዝ አላስገቡም። የመጀመሪያውን ትዕዛዝ ለመጀመር ዲዛይን ስቱዲዮን ይክፈቱ!",
-        om: "Hanga ammaatti dizaayinii ykn ajaja hin ergine. Ajaja jalqabaa eegaluuf Istudiyoo Dizaayinii banaa!",
+        en: "You don't have any submitted design briefs or orders on this account yet. Whenever you're ready, open the Design Studio to configure your first custom packaging batch!",
+        am: "በዚህ አካውንት እስካሁን ምንም የዲዛይን ጥያቄ ወይም ትዕዛዝ አላስገቡም። የመጀመሪያውን ትዕዛዝ ለመጀመር ዲዛይን ስቱዲዮን ይክፈቱ!",
+        om: "Akkaawuntii kana irratti hanga ammaatti dizaayinii ykn ajaja hin ergine. Ajaja jalqabaa eegaluuf Istudiyoo Dizaayinii banaa!",
       };
       return {
         reply: empty[lang],
-        suggestedActions: [{ label: "Open Design Studio", href: "/design-submission" }],
+        suggestedActions: [{ label: lang === "am" ? "ዲዛይን ስቱዲዮ" : lang === "om" ? "Istudiyoo Dizaayinii" : "Open Design Studio", href: "/design-submission" }],
       };
     }
 
     return { reply: lines.join(" "), suggestedActions: actions };
   }
 
-  // 2. Catalog / Showcase / Cart
+  // 2. Project Overview ("about this project", "know about", "what is arenguade", "how does this work")
+  if (/(project|about|arenguade|what is|who are|explain|know about|help me|how it works|ፕሮጀክት|ስለ|ምንድነው|አረንጓዴ|እንዴት ይሰራል|waa'ee|maali|akkamitti)/.test(q)) {
+    const about: Record<Lang, string> = {
+      en: "Welcome to Ethiopia Arenguade Paper Product! This platform connects businesses in Ethiopia directly to our Addis Ababa packaging factory. You can: 1) Browse our Showcase Catalog (/products) to see real client-branded Paper Bags, Corrugated Boxes, and Safety Boxes, 2) Customize your own packaging with live pricing in the 3D Design Studio (/design-submission), 3) Track quotes, bank deposit/balance verification, and delivery stages in real time (/dashboard/designs), and 4) Join hands-on or live online packaging workshops in our Craft Academy (/learn).",
+      am: "ወደ ኢትዮጵያ አረንጓዴ የወረቀት ምርት እንኳን ደህና መጡ! ይህ ፕላትፎርም በአዲስ አበባ ከሚገኘው የማሸጊያ ፋብሪካችን ጋር በቀጥታ ያገናኝዎታል። 1) በካታሎጋችን (/products) ለተለያዩ ድርጅቶች የተሰሩ የወረቀት ቦርሳዎችን፣ ካርቶኖችን እና የሴፍቲ ቦክሶችን ማየት፣ 2) በ3D ዲዛይን ስቱዲዮ (/design-submission) የራስዎን መጠን፣ ቀለም እና ሎጎ መርጠው ዋጋ ማስላት፣ 3) የትዕዛዝ፣ የክፍያ ማረጋገጫ እና የማድረሻ ሂደቱን በቀጥታ መከታተል፣ እንዲሁም 4) በዕደ ጥበብ አካዳሚ ስልጠና መውሰድ ይችላሉ።",
+      om: "Baga gara Oomisha Waraqaa Arenguade Itoophiyaatti nagaan dhuftan! Weebsaayitiin kun warshaa paakeejingii keenya Finfinnee jiru waliin kallattiin isin wal qunnamsiisa. 1) Kaataaloogii (/products) keessatti hojiiwwan dhaabbilee biroof hojjetaman ilaaluu, 2) Istudiyoo Dizaayinii 3D (/design-submission) keessatti boorsaa waraqaa, kaartonii ykn safety box dizaayinii gochuu, 3) Sadarkaa oomishaa fi kaffaltii hordofuu, akkasumas 4) Akaadaamii Ogummaa irratti leenjii fudhachuu dandeessu.",
+    };
+    return {
+      reply: about[lang],
+      suggestedActions: [
+        { label: lang === "am" ? "3D ዲዛይን ስቱዲዮ" : lang === "om" ? "Istudiyoo Dizaayinii" : "Open Design Studio", href: "/design-submission" },
+        { label: lang === "am" ? "የማሳያ ካታሎግ" : lang === "om" ? "Kaataaloogii Ilaali" : "View Showcase Catalog", href: "/products" },
+        { label: lang === "am" ? "ሙሉ መመሪያ" : lang === "om" ? "Qajeelfama Guutuu" : "Full Help Guide", href: "/help" },
+      ],
+    };
+  }
+
+  // 3. Catalog / Showcase / Cart
   if (/(catalog|showcase|cart|buy|direct|sample|ካታሎግ|ጋሪ|ሾውኬዝ|kaataaloogii|agarsiisa)/.test(q)) {
     const replies: Record<Lang, string> = {
-      en: "Our Packaging Catalog (/products) is a showcase of custom packaging built for specific partner brands with their logos. Because those items carry another company's branding, there is no shopping cart—click 'Customize Similar' on any showcase piece or open the Design Studio to order your own branded batch.",
-      am: "የማሸጊያ ካታሎጋችን ለተወሰኑ ድርጅቶች በስማቸው የተሰሩ የማሳያ ናሙናዎችን ያሳያል። እነዚህ ምርቶች በሌላ ድርጅት ሎጎ የተሰሩ ስለሆኑ የግዢ ጋሪ የለም። በምትኩ 'ተመሳሳይ ይዘዙ' የሚለውን በመጫን ወይም ዲዛይን ስቱዲዮን በመክፈት የራስዎን ብጁ ማሸጊያ ማዘዝ ይችላሉ።",
-      om: "Kaataaloogiin keenya agarsiisa paakeejingii dhaabbilee biroof maqaa isaaniitiin hojjetaman qofa dha. Kanaafuu kaartiin bittaa hin jiru. 'Kan Fakkaatu Ajaji' tuquun ykn Istudiyoo Dizaayinii banuun paakeejingii maqaa keessaniin ajajuu dandeessu.",
+      en: "Our Packaging Catalog (/products) is a showcase of custom packaging built for specific partner companies with their own brand names and logos. Because those items belong to other brands, there is no shopping cart—instead, click 'Customize Similar' on any item to open the Design Studio with your own branding.",
+      am: "የማሸጊያ ካታሎጋችን ለተወሰኑ ድርጅቶች በራሳቸው ስምና ሎጎ የተሰሩ የማሳያ ናሙናዎችን ያሳያል። እነዚህ ምርቶች በሌላ ድርጅት ስም የተሰሩ ስለሆኑ የግዢ ጋሪ የለም። በምትኩ 'ተመሳሳይ ይዘዙ' የሚለውን በመጫን በራስዎ ስም ማዘዝ ይችላሉ።",
+      om: "Kaataaloogiin keenya agarsiisa paakeejingii dhaabbilee biroof maqaa fi loogoo isaaniitiin hojjetaman qofa dha. Kanaafuu kaartiin bittaa hin jiru—'Kan Fakkaatu Ajaji' tuquun maqaa keessaniin ajajuu dandeessu.",
     };
     return {
       reply: replies[lang],
@@ -280,57 +323,66 @@ function buildSmartResponse(
     };
   }
 
-  // 3. Design Studio / Pricing / How to order
-  if (/(design|studio|quote|custom|bag|box|gsm|price|ዲዛይን|ስቱዲዮ|ዋጋ|dizaayinii|istudiyoo|gatii)/.test(q)) {
+  // 4. Design Studio / Pricing / Products / GSM
+  if (/(design|studio|quote|custom|bag|box|corrugated|safety|gsm|price|cost|moq|ዲዛይን|ስቱዲዮ|ዋጋ|ቦርሳ|ካርቶን|dizaayinii|istudiyoo|gatii)/.test(q)) {
     const replies: Record<Lang, string> = {
-      en: "To order custom packaging: 1) Open Design Studio (/design-submission), 2) Choose Paper Bag, Corrugated Box, or Safety Box, 3) Configure size, GSM weight, color, handle & print finish (or upload artwork), and 4) Submit. Our engineers review and quote within 1 business day.",
-      am: "ብጁ ማሸጊያ ለማዘዝ፡ 1) ዲዛይን ስቱዲዮን ይክፈቱ፣ 2) የማሸጊያ አይነት ይምረጡ፣ 3) መጠን፣ GSM፣ ቀለም እና ማተሚያ ይምረጡ ወይም አርትዎርክ ይጫኑ፣ 4) ያስገቡ። ፋብሪካችን ገምግሞ ዋጋ ይልክልዎታል።",
-      om: "Paakeejingii ajajuuf: 1) Istudiyoo Dizaayinii banaa, 2) Gosa paakeejingii filadhaa, 3) Safartuu, ulfaatina GSM, halluu fi maxxansa filadhaa ykn faayilii dizaayinii olkaa'aa, 4) Ergaa. Warshaan keenya ilaalee gatii isiniif erga.",
+      en: "In the Design Studio (/design-submission), you can configure Paper Bags, Corrugated Boxes, or Biohazard Safety Boxes. Choose dimensions, paper GSM weight, handle/closure style, print finish, and quantity to see an instant price estimate—or upload your own .AI/.PDF/.PNG artwork. Once submitted, our engineers review and send your official quote.",
+      am: "በዲዛይን ስቱዲዮ (/design-submission) የወረቀት ቦርሳ፣ ኮሩጌትድ ካርቶን ወይም ሴፍቲ ቦክስ ማዘዝ ይችላሉ። መጠን፣ የወረቀት ክብደት (GSM)፣ መያዣ፣ ህትመት እና ብዛት ሲመርጡ ግምታዊ ዋጋ ወዲያውኑ ይታያል። ከላኩ በኋላ መሐንዲሶቻችን ገምግመው ትክክለኛ ዋጋ ይልኩልዎታል።",
+      om: "Istudiyoo Dizaayinii (/design-submission) keessatti boorsaa waraqaa, kaartonii ykn safety box qopheessuu dandeessu. Safartuu, ulfaatina GSM, qabannaa, maxxansa fi baay'ina yoo filattan gatiin tilmaamaa battalumatti mul'ata.",
     };
     return {
       reply: replies[lang],
-      suggestedActions: [{ label: "Go to Design Studio", href: "/design-submission" }],
+      suggestedActions: [{ label: lang === "am" ? "ዲዛይን ስቱዲዮ ክፈት" : lang === "om" ? "Istudiyoo Dizaayinii" : "Go to Design Studio", href: "/design-submission" }],
     };
   }
 
-  // 4. Password / Profile
-  if (/(password|profile|account|security|login|የይለፍ|መገለጫ|መለያ|jecha darbii|piroofaayilii|herrega)/.test(q)) {
+  // 5. Password / Profile / Account
+  if (/(password|profile|account|security|login|reset|የይለፍ|መገለጫ|መለያ|jecha darbii|piroofaayilii|herrega)/.test(q)) {
     const replies: Record<Lang, string> = {
-      en: "To update your contact details or change your password, open Your Profile (/profile) and use the 'Security & Password' section at the bottom of the page.",
-      am: "መገለጫዎን ለማስተካከል ወይም የይለፍ ቃልዎን ለመቀየር ወደ መገለጫ ገጽ (/profile) ይሂዱ እና 'ደህንነት እና የይለፍ ቃል' ክፍል ላይ የአሁኑን እና አዲሱን የይለፍ ቃል ያስገቡ።",
-      om: "Odeeffannoo keessan jijjiiruuf ykn jecha darbii haaromsuuf fuula Piroofaayilii (/profile) banaatii kutaa 'Nageenya fi Jecha Darbii' fayyadamaa.",
+      en: "You can update your name, phone number, or change your password anytime on the Profile page (/profile) under 'Security & Password'. If you forgot your password on the login page, use 'Forgot Password' and the email link will take you straight to the reset form.",
+      am: "ስምዎን፣ ስልክዎን ወይም የይለፍ ቃልዎን ለመቀየር ወደ መገለጫ ገጽ (/profile) ይሂዱ እና 'ደህንነት እና የይለፍ ቃል' ክፍልን ይጠቀሙ። የይለፍ ቃል ከረሱ ደግሞ የመግቢያ ገጹ ላይ 'Forgot Password' ይጫኑ።",
+      om: "Maqaa, bilbila ykn jecha darbii keessan jijjiiruuf fuula Piroofaayilii (/profile) banaatii kutaa 'Nageenya fi Jecha Darbii' fayyadamaa.",
     };
     return {
       reply: replies[lang],
-      suggestedActions: [{ label: "Open Profile Settings", href: "/profile" }],
+      suggestedActions: [{ label: lang === "am" ? "መገለጫ ክፈት" : lang === "om" ? "Piroofaayilii Bani" : "Open Profile Settings", href: "/profile" }],
     };
   }
 
-  // 5. Academy / Workshops
+  // 6. Academy / Workshops
   if (/(learn|academy|class|workshop|live|አካዳሚ|ስልጠና|akaadaamii|leenjii)/.test(q)) {
     const replies: Record<Lang, string> = {
-      en: "Our Craft Academy offers hands-on Addis Ababa studio classes and live online LiveKit masterclasses. Visit /learn/schedule to register.",
-      am: "የዕደ ጥበብ አካዳሚያችን በአዲስ አበባ በአካል የሚሰጡ እና በኦንላይን በLiveKit የሚተላለፉ ስልጠናዎችን ይሰጣል።",
-      om: "Akaadaamiin Ogummaa keenya leenjii qaamaan Finfinnee fi toora interneetii LiveKit tiin kennama.",
+      en: "Our Craft Academy offers hands-on Addis Ababa studio classes and live online LiveKit workshops on packaging design and paper craft. Check upcoming sessions on /learn/schedule.",
+      am: "የዕደ ጥበብ አካዳሚያችን በአዲስ አበባ በአካል የሚሰጡ እና በኦንላይን በLiveKit የሚተላለፉ የማሸጊያ ስልጠናዎችን ይሰጣል። መርሃ ግብሩን /learn/schedule ላይ ይመልከቱ።",
+      om: "Akaadaamiin Ogummaa keenya leenjii qaamaan Finfinnee fi toora interneetii LiveKit tiin kennama. Sagantaa isaa /learn/schedule irratti ilaalaa.",
     };
     return {
       reply: replies[lang],
-      suggestedActions: [{ label: "View Workshops", href: "/learn/schedule" }],
+      suggestedActions: [{ label: lang === "am" ? "ስልጠናዎችን ይመልከቱ" : lang === "om" ? "Leenjii Ilaali" : "View Workshops", href: "/learn/schedule" }],
     };
   }
 
+  // Varied conversational fallback that avoids repeating the exact previous message
   const defaults: Record<Lang, string> = {
-    en: "I can help you track your live orders & balances, configure custom packaging in the Design Studio, explain why the Catalog is showcase-only, or guide you to Profile & Password settings.",
-    am: "ትዕዛዝዎን እና ቀሪ ክፍያዎን መከታተል፣ በዲዛይን ስቱዲዮ ብጁ ትዕዛዝ መስራት፣ ስለ ካታሎጉ ማወቅ ወይም የይለፍ ቃል መቀየር ላይ ልረዳዎት እችላለሁ።",
-    om: "Ajaja keessan hordofuu, Istudiyoo Dizaayinii keessatti ajajuu, waa'ee kaataaloogii baruuf ykn jecha darbii jijjiiruuf isin gargaaruu nan danda'a.",
+    en: "I'm here to help with anything on Arenguade! You can ask me things like 'Where is my latest order?', 'How much does 1,000 paper bags cost?', 'Why is there no cart?', or 'How do I change my password?'",
+    am: "በአረንጓዴ ፕላትፎርም ላይ በማንኛውም ነገር ልረዳዎት እችላለሁ! ለምሳሌ 'ትዕዛዜ የት ደረሰ?'፣ 'ስለ ፕሮጀክቱ ንገረኝ'፣ 'ብጁ ቦርሳ እንዴት ልዘዝ?' ወይም 'የይለፍ ቃል እንዴት ልቀይር?' ብለው ይጠይቁኝ።",
+    om: "Waa'ee Arenguade irratti waan barbaaddan isin gargaaruu nan danda'a! Fakkeenyaaf 'Ajajni koo eessa gahe?', 'Waa'ee pirojektichaa natti himi', ykn 'Akkamittan boorsaa ajaja?' jedhaa na gaafadhaa.",
   };
 
+  const altDefaults: Record<Lang, string> = {
+    en: "Tell me what you're looking to do today — whether it's designing custom packaging, checking a quote or balance, or learning about our Addis Ababa factory!",
+    am: "ዛሬ ምን መስራት ይፈልጋሉ? ብጁ ማሸጊያ ማዘዝ፣ የዋጋ ግምት ማየት ወይም የትዕዛዝዎን ሁኔታ ማወቅ ከፈለጉ ይንገሩኝ።",
+    om: "Har'a maal hojjechuu barbaaddu? Paakeejingii ajajuu, gatii tilmaamuu ykn haala ajajaa ilaaluu yoo barbaaddan natti himaa.",
+  };
+
+  const reply = lastAssistantMsg === defaults[lang] ? altDefaults[lang] : defaults[lang];
+
   return {
-    reply: defaults[lang],
+    reply,
     suggestedActions: [
-      { label: "Design Studio", href: "/design-submission" },
-      { label: "Track Orders", href: "/dashboard/orders" },
-      { label: "Full Help Guide", href: "/help" },
+      { label: lang === "am" ? "ዲዛይን ስቱዲዮ" : lang === "om" ? "Istudiyoo Dizaayinii" : "Design Studio", href: "/design-submission" },
+      { label: lang === "am" ? "ትዕዛዞቼ" : lang === "om" ? "Ajaja Koo" : "Track Orders", href: ctx.signedIn ? "/dashboard/designs" : "/login" },
+      { label: lang === "am" ? "ሙሉ መመሪያ" : lang === "om" ? "Qajeelfama" : "Full Help Guide", href: "/help" },
     ],
   };
 }
@@ -350,18 +402,19 @@ export async function POST(request: NextRequest) {
   }
 
   const { message, lang, currentPath, history = [] } = parsed.data;
+  const effectiveLang = detectEffectiveLang(message, lang);
   const liveContext = await fetchLiveUserContext();
   const geminiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY)?.trim();
+  const openAiKey = process.env.OPENAI_API_KEY?.trim();
+
+  const langInstruction =
+    effectiveLang === "am"
+      ? "Respond in natural, warm, accurate Amharic (አማርኛ)."
+      : effectiveLang === "om"
+      ? "Respond in natural, warm, accurate Afaan Oromo."
+      : "Respond in clear, warm, conversational English.";
 
   if (geminiKey) {
-    const langInstruction =
-      lang === "am"
-        ? "Respond in natural, accurate Amharic."
-        : lang === "om"
-        ? "Respond in natural, accurate Afaan Oromo."
-        : "Respond in clear, concise, friendly English.";
-
-    // Normalize history so it strictly alternates user -> model and starts with user
     const cleanHistory: Array<{ role: "user" | "model"; parts: Array<{ text: string }> }> = [];
     for (const h of history) {
       const role = h.role === "assistant" ? "model" : "user";
@@ -374,7 +427,6 @@ export async function POST(request: NextRequest) {
         cleanHistory.push({ role, parts: [{ text }] });
       }
     }
-    // Ensure last history item isn't 'user' before appending the new 'user' turn
     if (cleanHistory.length > 0 && cleanHistory[cleanHistory.length - 1].role === "user") {
       cleanHistory.pop();
     }
@@ -402,7 +454,7 @@ export async function POST(request: NextRequest) {
             body: JSON.stringify({
               systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
               contents,
-              generationConfig: { temperature: 0.45, maxOutputTokens: 700 },
+              generationConfig: { temperature: 0.55, maxOutputTokens: 750 },
             }),
             signal: AbortSignal.timeout(12000),
           }
@@ -412,14 +464,17 @@ export async function POST(request: NextRequest) {
           const data = await res.json();
           const text = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
           if (text) {
-            const fallback = buildSmartResponse(message, lang, liveContext);
-            return NextResponse.json({
-              success: true,
-              reply: text,
-              suggestedActions: fallback.suggestedActions,
-              provider: "gemini",
-              model,
-            });
+            const fallback = buildSmartResponse(message, effectiveLang, liveContext, history);
+            return NextResponse.json(
+              {
+                success: true,
+                reply: text,
+                suggestedActions: fallback.suggestedActions,
+                provider: "gemini",
+                model,
+              },
+              { headers: { "Cache-Control": "private, no-store", Vary: "Cookie" } }
+            );
           }
         } else {
           const errBody = await res.text().catch(() => "");
@@ -431,11 +486,58 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const smart = buildSmartResponse(message, lang, liveContext);
-  return NextResponse.json({
-    success: true,
-    reply: smart.reply,
-    suggestedActions: smart.suggestedActions,
-    provider: "guided-assistant",
-  });
+  if (openAiKey) {
+    try {
+      const res = await fetch("https://api.openai.com/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${openAiKey}`,
+        },
+        body: JSON.stringify({
+          model: "gpt-4o-mini",
+          temperature: 0.55,
+          max_tokens: 700,
+          messages: [
+            { role: "system", content: SYSTEM_PROMPT },
+            ...history.map((h) => ({ role: h.role, content: h.content })),
+            {
+              role: "user",
+              content: `${langInstruction}\nCurrent page: ${currentPath || "unknown"}\nLIVE_USER_CONTEXT: ${JSON.stringify(liveContext)}\n\nUser Message: ${message}`,
+            },
+          ],
+        }),
+        signal: AbortSignal.timeout(12000),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const text = data?.choices?.[0]?.message?.content?.trim();
+        if (text) {
+          const fallback = buildSmartResponse(message, effectiveLang, liveContext, history);
+          return NextResponse.json(
+            {
+              success: true,
+              reply: text,
+              suggestedActions: fallback.suggestedActions,
+              provider: "openai",
+            },
+            { headers: { "Cache-Control": "private, no-store", Vary: "Cookie" } }
+          );
+        }
+      }
+    } catch (err) {
+      console.warn("OpenAI fallback request error:", err);
+    }
+  }
+
+  const smart = buildSmartResponse(message, effectiveLang, liveContext, history);
+  return NextResponse.json(
+    {
+      success: true,
+      reply: smart.reply,
+      suggestedActions: smart.suggestedActions,
+      provider: "guided-assistant",
+    },
+    { headers: { "Cache-Control": "private, no-store", Vary: "Cookie" } }
+  );
 }

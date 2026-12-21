@@ -22,6 +22,7 @@ import {
   X
 } from "lucide-react";
 import { useDeskClock, useDeskResource } from "@/components/useDeskResource";
+import { signOutUser } from "@/utils/auth";
 import { canJoinClass, isAdmissionConfirmed } from "@/utils/classAdmission";
 import { uploadFileSafely } from "@/utils/fileUpload";
 
@@ -182,13 +183,8 @@ function CustomerDashboardContent() {
   };
 
   const handleSignOut = async () => {
-    try {
-      await fetch("/api/auth/logout", { method: "POST" });
-      router.push("/login");
-      router.refresh();
-    } catch {
-      router.push("/login");
-    }
+    await signOutUser();
+    window.location.href = "/login";
   };
 
   const handleRespondToQuote = async (designId: string, action: "accept" | "decline") => {

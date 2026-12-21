@@ -24,7 +24,7 @@ export async function GET() {
         role: user.role,
         isActive: user.is_active,
       },
-    });
+    }, { headers: { "Cache-Control": "private, no-store", "Vary": "Cookie" } });
   } catch (err: any) {
     const status = err.status || 401;
     return NextResponse.json({ error: err.message || "Unauthorized" }, { status });

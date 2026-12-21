@@ -50,7 +50,7 @@ export async function GET(
       return NextResponse.json({ error: "Design request not found." }, { status: 404 });
     }
 
-    return NextResponse.json({ success: true, design });
+    return NextResponse.json({ success: true, design }, { headers: { "Cache-Control": "private, no-store", "Vary": "Cookie" } });
   } catch (err: any) {
     console.error("GET /api/designs/[id] error:", err);
     const status = err.status || 500;

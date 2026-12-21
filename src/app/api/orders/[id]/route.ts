@@ -67,7 +67,7 @@ export async function GET(
         ...order,
         order_status_history: history,
       },
-    });
+    }, { headers: { "Cache-Control": "private, no-store", "Vary": "Cookie" } });
   } catch (err: any) {
     console.error("Retrieve order error:", err);
     const status = err.status || 500;

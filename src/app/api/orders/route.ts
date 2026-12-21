@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
     if (status && status !== "all") query = query.eq("status", status === "pending" ? "pending_verification" : status);
     const {data,error,count} = await query.order("created_at",{ascending:false}).range((page-1)*pageSize,page*pageSize-1);
     if (error) throw error;
-    return NextResponse.json({success:true,orders:data,totalCount:count,page,pageSize});
+    return NextResponse.json({success:true,orders:data,totalCount:count,page,pageSize},{headers:{"Cache-Control":"private, no-store","Vary":"Cookie"}});
   } catch (e) { return failure(e,"Could not load orders."); }
 }
 

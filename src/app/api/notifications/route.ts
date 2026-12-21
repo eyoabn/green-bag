@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
       notifications: mapped,
       unreadCount,
       hasMore:page*20 < (count || 0),
-    });
+    }, { headers: { "Cache-Control": "private, no-store", "Vary": "Cookie" } });
   } catch (err: any) {
     console.error("Load notifications error:", err);
     const status = err.status || 500;

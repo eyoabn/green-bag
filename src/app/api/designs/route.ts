@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
       if(own) focused=focused.eq("submitted_by",user.id);
       const result=await focused.maybeSingle(); if(result.data) data?.unshift(result.data);
     }
-    return NextResponse.json({success:true,designs:data,totalCount:count,page,pageSize});
+    return NextResponse.json({success:true,designs:data,totalCount:count,page,pageSize},{headers:{"Cache-Control":"private, no-store","Vary":"Cookie"}});
   } catch(err){return failure(err);}
 }
 

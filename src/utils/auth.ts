@@ -26,7 +26,7 @@ export async function getCurrentUser(): Promise<AppUser | null> {
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 3500);
-      const res = await fetch("/api/profile", { signal: controller.signal });
+      const res = await fetch("/api/profile", { signal: controller.signal, cache: "no-store" });
       clearTimeout(timer);
       if (res.ok) {
         const json = await res.json();
@@ -124,11 +124,24 @@ export function getLocalUser(): AppUser | null {
 export function setLocalUser(user: AppUser | null) {
   if (typeof window === "undefined") return;
   try {
-    if (user) localStorage.setItem("arenguade_user", JSON.stringify(user));
-    else {
-      localStorage.removeItem("arenguade_user"); localStorage.removeItem("arenguade_admin_authenticated");
+    let previousId: string | null = null;
+    try {
+      const prevRaw = localStorage.getItem("arenguade_user");
+      if (prevRaw) previousId = JSON.parse(prevRaw)?.id || null;
+    } catch {}
+
+    if (!user || (previousId && previousId !== user.id)) {
+      localStorage.removeItem("arenguade_admin_authenticated");
       sessionStorage.removeItem("arenguade_admin_authenticated");
-      for (const key of Object.keys(sessionStorage)) if (key.startsWith("greenwork:brief:")) sessionStorage.removeItem(key);
+      for (const key of Object.keys(sessionStorage)) {
+        if (key.startsWith("greenwork:brief:")) sessionStorage.removeItem(key);
+      }
+    }
+
+    if (user) {
+      localStorage.setItem("arenguade_user", JSON.stringify(user));
+    } else {
+      localStorage.removeItem("arenguade_user");
     }
   } catch { /* The verified cookie session still works when browser storage is unavailable. */ }
   window.dispatchEvent(new Event("arenguade_auth_change"));

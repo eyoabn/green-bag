@@ -97,6 +97,7 @@ export default function HelpAssistant({ embedded = false }: { embedded?: boolean
   const [listening, setListening] = useState(false);
   const [autoSpeak, setAutoSpeak] = useState(false);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
+  const [aiModeLabel, setAiModeLabel] = useState<string | null>(null);
   const [voiceSupported] = useState(() => {
     if (typeof window === "undefined") return false;
     const w = window as unknown as {
@@ -173,7 +174,7 @@ export default function HelpAssistant({ embedded = false }: { embedded?: boolean
   );
 
   const sendMessage = useCallback(
-    async (text: string) => {
+    async (text: string, options?: { viaVoice?: boolean }) => {
       const trimmed = text.trim();
       if (!trimmed || sending) return;
 
@@ -194,7 +195,7 @@ export default function HelpAssistant({ embedded = false }: { embedded?: boolean
             message: trimmed,
             lang,
             currentPath: pathname,
-            history: messages.slice(-6).map((m) => ({
+            history: messages.slice(-8).map((m) => ({
               role: m.role,
               content: m.content,
             })),
@@ -203,6 +204,11 @@ export default function HelpAssistant({ embedded = false }: { embedded?: boolean
         const data = await res.json();
         const replyText = data.reply || t.help_ai_welcome;
         const assistantId = `a-${nextIdRef.current++}`;
+        if (data.provider === "gemini" || data.provider === "openai") {
+          setAiModeLabel("Live AI Agent");
+        } else if (data.fallbackReason) {
+          setAiModeLabel(`Guided (${data.fallbackReason})`);
+        }
         setMessages((prev) => [
           ...prev,
           {
@@ -212,7 +218,7 @@ export default function HelpAssistant({ embedded = false }: { embedded?: boolean
             actions: Array.isArray(data.suggestedActions) ? data.suggestedActions : [],
           },
         ]);
-        if (autoSpeak) {
+        if (autoSpeak || options?.viaVoice) {
           speakText(assistantId, replyText);
         }
       } catch {
@@ -273,7 +279,7 @@ export default function HelpAssistant({ embedded = false }: { embedded?: boolean
     rec.onend = () => {
       setListening(false);
       if (finalTranscript) {
-        void sendMessage(finalTranscript);
+        void sendMessage(finalTranscript, { viaVoice: true });
       }
     };
 
@@ -298,9 +304,21 @@ export default function HelpAssistant({ embedded = false }: { embedded?: boolean
           </div>
           <div>
             <h3 className="font-serif text-sm font-bold leading-tight">{t.help_ai_title}</h3>
-            <p className="text-[10px] text-emerald-200/80">Voice & Chat · EN · አማ · OM</p>
+            <p className="text-[10px] text-emerald-200/80">
+              {aiModeLabel ? `${aiModeLabel} · ` : ""}Voice & Chat · EN · አማ · OM
+            </p>
           </div>
         </div>
+        {speakingId && (
+          <button
+            type="button"
+            onClick={stopSpeaking}
+            className="inline-flex items-center gap-1 rounded-full bg-red-500/90 hover:bg-red-600 px-2.5 py-1 text-[10px] font-bold text-white cursor-pointer"
+          >
+            <VolumeX size={12} />
+            <span>Stop</span>
+          </button>
+        )}
         <div className="flex items-center gap-1.5">
           <button
             type="button"

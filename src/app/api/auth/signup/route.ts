@@ -4,6 +4,7 @@ import { checkRateLimit } from "@/utils/rateLimit";
 import { fieldMessages, SignupSchema, sanitizeRelativeRedirect } from "@/utils/validation";
 import { activeProfile } from "@/utils/activeProfile";
 import { trustedSiteOrigin } from '@/utils/siteOrigin';
+import { sendWelcomeEmail } from "@/utils/emailTemplates";
 
 export async function POST(request: NextRequest) {
   const rl = await checkRateLimit(request, {limit:10,windowMs:60000,prefix:"auth:signup"});
@@ -29,6 +30,9 @@ export async function POST(request: NextRequest) {
     if (!data.user) return NextResponse.json({error:"Registration could not be confirmed. Please try again."},{status:503});
     if (!data.session) return NextResponse.json({success:true,requiresEmailConfirmation:true,message:"Check your inbox. If this address is new, confirm it using the email link, then sign in. If you already have an account, sign in directly."});
     const profile = await activeProfile(client,data.user);
+    if (profile.ok) {
+      void sendWelcomeEmail(data.user.id, fullName);
+    }
     return profile.ok ? NextResponse.json({success:true,user:profile.user},{headers:{"Cache-Control":"private, no-store"}}) : NextResponse.json({error:profile.error},{status:profile.status});
   } catch { return NextResponse.json({error:"Could not reach the registration service. Please try again."},{status:503}); }
 }

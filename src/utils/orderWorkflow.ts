@@ -66,6 +66,18 @@ export async function submitDesign(actorId: string, payload: Record<string, unkn
       {target:"user",userId:actorId,title:"Design request submitted",body:`Your brief "${brief.title}" (${brief.quantity}) has been received for factory review.`,link:`/dashboard/designs?id=${design.id}`},
     ]);
     await client.query("COMMIT");
+
+    // Fire-and-forget: send dedicated emails to customer and admins
+    void import("@/utils/emailTemplates").then(({ sendDesignSubmittedEmails }) =>
+      sendDesignSubmittedEmails({
+        userId: actorId,
+        fullName: brief.title ? "" : "Customer", // name fetched inside sendDesignSubmittedEmails
+        designTitle: String(brief.title || "Custom Design"),
+        quantity: brief.quantity || "",
+        designId: design.id,
+      })
+    );
+
     return design;
   } catch(e) {await client.query("ROLLBACK");throw e;} finally {client.release();}
 }
@@ -522,6 +534,20 @@ export async function executeDesignTransition(params: {
         body: `Approved: ${existing.title}. Total ${p.toLocaleString()} ETB; deposit ${deposit.toLocaleString()} ETB; lead time ${expectedProductionTime}. Open your design for the current bank details and receipt upload.`,
         link: `/dashboard/designs?id=${designId}`,
       });
+
+      // Send a detailed quote email to the customer
+      void import("@/utils/emailTemplates").then(({ sendDesignQuoteEmail }) =>
+        sendDesignQuoteEmail({
+          userId: existing.submitted_by,
+          fullName: actorName || actorEmail || "Valued Customer",
+          designTitle: existing.title || "Custom Design",
+          quotedPrice: p,
+          depositAmount: deposit,
+          leadTime: expectedProductionTime,
+          adminNote: reply || undefined,
+          designId,
+        })
+      );
     } else if (action === "decline_design") {
       updates.status = "declined";
       updates.admin_reply = cleanReason;

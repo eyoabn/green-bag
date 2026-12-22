@@ -4,6 +4,7 @@ import { checkRateLimit } from "@/utils/rateLimit";
 import { requireUser } from "@/utils/roles";
 import { pool } from "@/utils/db";
 import { settlementSummary } from "@/utils/settlement";
+import { mergeStudioConfig } from "@/utils/designPricing";
 
 type Lang = "en" | "am" | "om";
 
@@ -18,6 +19,8 @@ interface UserOrderRow {
   status: string;
   total_price: string | number;
   updated_at: string;
+  customer_name?: string;
+  customer_email?: string;
 }
 
 interface UserDesignRow {
@@ -29,15 +32,63 @@ interface UserDesignRow {
   linked_order_id: string | null;
   specs_json: Record<string, any> | null;
   updated_at: string;
+  customer_name?: string;
+  customer_email?: string;
+}
+
+interface PublicCatalogSummary {
+  companyName: string;
+  contactPhone: string;
+  contactEmail: string;
+  address: string;
+  enabledProductTypes: string[];
+  showcaseSamples: Array<{ name: string; category: string; product_type: string | null; client_name: string | null }>;
+  upcomingWorkshops: Array<{ title: string; type: string; starts_at: string; location: string | null; price: number }>;
+  bankAccounts: Array<{ bank_name: string; account_name: string; account_number: string }>;
 }
 
 interface LiveContext {
+  accessLevel: "guest" | "customer" | "teacher" | "admin";
   signedIn: boolean;
+  userId?: string;
   role?: string;
   fullName?: string;
+  email?: string;
+  unreadNotifications?: number;
   orders: UserOrderRow[];
   designs: Array<UserDesignRow & { outstanding?: number | null; received?: number }>;
-  adminCounts?: { pendingDesigns: number; pendingOrders: number; pendingBalances: number };
+  publicKnowledge: PublicCatalogSummary;
+  adminData?: {
+    counts: {
+      pendingDesigns: number;
+      pendingOrders: number;
+      pendingBalances: number;
+      totalCustomers: number;
+    };
+    recentDesigns: Array<{
+      id: string;
+      title: string;
+      status: string;
+      quoted_price: number | null;
+      customer_name: string;
+      customer_email: string;
+      stage: string | null;
+      balance_status: string | null;
+    }>;
+    recentOrders: Array<{
+      id: string;
+      order_number: string;
+      status: string;
+      total_price: number;
+      customer_name: string;
+      customer_email: string;
+    }>;
+    matchedRecords: Array<{
+      kind: "design" | "order" | "user";
+      summary: string;
+      href?: string;
+    }>;
+  };
 }
 
 const requestSchema = z.object({
@@ -51,59 +102,154 @@ const requestSchema = z.object({
         content: z.string().max(1000),
       })
     )
-    .max(10)
+    .max(12)
     .optional(),
 });
 
-const SYSTEM_PROMPT = `You are the friendly, deeply knowledgeable AI Packaging & Craft Assistant for Ethiopia Arenguade Paper Product (Arenguade Packaging & Craft Academy), based in Addis Ababa, Ethiopia.
-You speak naturally, warmly, and conversationally in English, Amharic (አማርኛ), and Afaan Oromo — NEVER sound robotic or repeat canned menus. Always match the language the user actually wrote in (if they write in Amharic script, reply in natural Amharic; if Afaan Oromo, reply in Afaan Oromo; if English, reply in English).
+const SYSTEM_PROMPT = `You are the intelligent AI Agent for Ethiopia Arenguade Paper Product (Arenguade Packaging & Craft Academy) in Addis Ababa, Ethiopia.
+You have deep live knowledge of the entire system (PUBLIC_KNOWLEDGE + LIVE_USER_CONTEXT) and enforce strict role-based privacy boundaries.
 
-You have live access to the signed-in user's orders, design briefs, production stages, and balances in LIVE_USER_CONTEXT.
+PRIVACY & PERMISSION RULES (CRITICAL):
+1. Check LIVE_USER_CONTEXT.accessLevel:
+   - "guest": Can ONLY discuss public platform info (products showcase, Design Studio pricing/options, Craft Academy, contact info, how to register/login). NEVER reveal any user account data. Tell them to sign in to check personal orders.
+   - "customer" or "teacher": Can see and discuss ONLY their own orders, design briefs, balances, enrollments, and notifications in LIVE_USER_CONTEXT.
+     STRICT RESTRICTION: If a customer/teacher asks for another person's or another company's account, order, phone, email, or balance (e.g., "Show me Bethel Dental Clinic's order" when it is not in their own designs/orders), you MUST refuse politely and explain that for privacy, only Administrators can access other customers' accounts.
+   - "admin": Has full operational access to ALL accounts, designs, orders, payment verifications, and matchedRecords in ADMIN_LIVE_DATA.
+     EXCEPTIONS EVEN FOR ADMIN: Never expose passwords, password hashes, API keys, service-role secrets, or raw internal tokens.
+2. SAFE EXCEPTIONS & OUT-OF-SCOPE REQUESTS:
+   - If the user asks something completely unrelated to Arenguade (like setting a phone alarm, weather, medical advice, etc.), answer briefly and politely that you are the Arenguade Packaging & Craft Academy AI Agent and cannot perform external device actions like setting alarms, then offer how you can help on the platform.
+   - Never hallucinate orders, prices, or statuses not present in LIVE_USER_CONTEXT.
 
-Complete knowledge of Arenguade:
-1. Who We Are & What This Project Does:
-   - Arenguade manufactures eco-friendly custom paper packaging in Ethiopia: Kraft & luxury Paper Bags, Corrugated Shipping Boxes (E/B/C/BC flutes), and Biohazard/Medical Safety Boxes (1L, 5L, 10L, 15L, 20L).
-   - We also run the Arenguade Craft Academy offering hands-on Addis Ababa studio classes and live online LiveKit workshops (/learn, /learn/schedule).
-2. Packaging Catalog (/products):
-   - Showcase-only gallery of real client packaging built for specific partner companies (carrying their logos/branding).
-   - There is intentionally NO shopping cart because you cannot buy another company's branded packaging off-the-shelf. Customers click "Customize Similar" to configure their own branded batch in the Design Studio.
-3. Custom 3D Design Studio (/design-submission):
-   - Customers choose Paper Bag, Corrugated Box, or Safety Box, customize dimensions, GSM paper weight, colors, handle types, print finishes, quantity, and turnaround, or upload ready artwork (.AI, .PDF, .EPS, .PNG).
-   - Live price estimates update automatically based on Admin settings (/admin/settings).
-4. Order Lifecycle, Payments & Tracking (/dashboard/designs & /dashboard/orders):
-   - Submit brief (new) -> Admin reviews & sends price quote (quoted) -> Customer accepts & uploads bank/Telebirr deposit receipt -> Admin verifies payment -> Production stages (Platemaking -> Printing & Cutting -> QC -> Ready for Delivery -> Delivered) -> If an outstanding balance remains, customer uploads final balance receipt and Admin verifies bank statement before handoff.
-   - Both customer and admin receive email notifications with direct tracking links.
-5. Profile & Password (/profile):
-   - Update full name, phone, avatar, or change password under "Security & Password". Forgot-password recovery sends a reset link to /reset-password.
-
-Rules:
-- When asked about orders, designs, status, or balances, ALWAYS cite exact order numbers, design titles, statuses, stages, and ETB balances from LIVE_USER_CONTEXT.
-- If the user asks a greeting ("hey", "ሰላም ነሽ", "እንዴት ነሽ", "akkam"), reply warmly and ask how you can help today.
-- Keep responses concise (2–5 sentences unless explaining steps) and directly helpful.`;
+LANGUAGE & CONVERSATION STYLE:
+- Always reply in the language the user is asking for or writing in:
+  - If they ask "speak in Amharic" / "help me in Amharic" or write in Ge'ez script, reply in natural, warm Amharic (አማርኛ).
+  - If they ask for Afaan Oromo or write in Afaan Oromo, reply in natural Afaan Oromo.
+  - Otherwise reply in clear, engaging, friendly English.
+- Never repeat the same canned menu twice. Be conversational, direct, and cite exact order numbers, design titles, ETB amounts, and links.`;
 
 function detectEffectiveLang(message: string, uiLang: Lang): Lang {
   if (/[\u1200-\u137F]/.test(message)) return "am";
   const lower = message.toLowerCase();
+  if (/\b(amharic|amharich|amharinya|amarigna)\b/.test(lower)) return "am";
+  if (/\b(oromo|afaan oromo|afan oromo|oromiffa)\b/.test(lower)) return "om";
   if (/\b(akkam|nagaa|fayyaa|galatoomi|maali|eessa|ajaja|kaffaltii|dizaayinii|istudiyoo|kaataaloogii)\b/.test(lower)) {
     return "om";
   }
   return uiLang;
 }
 
-async function fetchLiveUserContext(): Promise<LiveContext> {
-  const user = await requireUser().catch(() => null);
+async function fetchPublicKnowledge(): Promise<PublicCatalogSummary> {
+  const fallback: PublicCatalogSummary = {
+    companyName: "Ethiopia Arenguade Paper Product",
+    contactPhone: "+251 911 223 344",
+    contactEmail: "info@arenguadepaper.com",
+    address: "Bole Sub-City, Woreda 03, Addis Ababa, Ethiopia",
+    enabledProductTypes: ["paper_bag", "corrugated_box", "safety_box"],
+    showcaseSamples: [],
+    upcomingWorkshops: [],
+    bankAccounts: [],
+  };
+
+  try {
+    const [settingsRes, productsRes, classesRes, banksRes] = await Promise.all([
+      pool.query<{
+        company_name: string | null;
+        contact_phone: string | null;
+        contact_email: string | null;
+        address: string | null;
+        studio_config: any;
+      }>(
+        `SELECT company_name, contact_phone, contact_email, address, studio_config
+         FROM public.settings
+         WHERE id IN ('default', 'company')
+         ORDER BY updated_at DESC
+         LIMIT 1`
+      ),
+      pool.query<{ name: string; category: string; product_type: string | null; client_name: string | null }>(
+        `SELECT name, category, product_type, client_name
+         FROM public.products
+         WHERE is_active = true
+         ORDER BY created_at DESC
+         LIMIT 12`
+      ),
+      pool.query<{ title: string; type: string; starts_at: string; location: string | null; price: string | number }>(
+        `SELECT title, type, starts_at, location, price
+         FROM public.class_sessions
+         WHERE status IN ('scheduled', 'upcoming', 'live')
+         ORDER BY starts_at ASC
+         LIMIT 5`
+      ),
+      pool.query<{ bank_name: string; account_name: string; account_number: string }>(
+        `SELECT bank_name, account_name, account_number
+         FROM public.bank_accounts
+         WHERE is_active = true
+         ORDER BY created_at ASC
+         LIMIT 5`
+      ),
+    ]);
+
+    const s = settingsRes.rows[0];
+    const studio = mergeStudioConfig(s?.studio_config);
+    return {
+      companyName: s?.company_name || fallback.companyName,
+      contactPhone: s?.contact_phone || fallback.contactPhone,
+      contactEmail: s?.contact_email || fallback.contactEmail,
+      address: s?.address || fallback.address,
+      enabledProductTypes: studio.product_types.filter((p) => p.enabled !== false).map((p) => p.name),
+      showcaseSamples: productsRes.rows,
+      upcomingWorkshops: classesRes.rows.map((c) => ({
+        title: c.title,
+        type: c.type,
+        starts_at: c.starts_at,
+        location: c.location,
+        price: Number(c.price || 0),
+      })),
+      bankAccounts: banksRes.rows,
+    };
+  } catch (err) {
+    console.warn("Assistant public knowledge lookup warning:", err);
+    return fallback;
+  }
+}
+
+function extractSearchTerms(message: string): string[] {
+  const stop = new Set([
+    "show", "find", "check", "where", "what", "who", "when", "which", "about", "order", "orders",
+    "design", "designs", "account", "accounts", "customer", "customers", "user", "users",
+    "status", "balance", "payment", "please", "tell", "give", "their", "this", "that", "from", "with",
+  ]);
+  const tokens = message
+    .replace(/[^\p{L}\p{N}@._-]/gu, " ")
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 3 && !stop.has(t.toLowerCase()));
+  return Array.from(new Set(tokens)).slice(0, 4);
+}
+
+async function fetchLiveUserContext(message: string): Promise<LiveContext> {
+  const [user, publicKnowledge] = await Promise.all([
+    requireUser().catch(() => null),
+    fetchPublicKnowledge(),
+  ]);
+
   if (!user) {
-    return { signedIn: false, orders: [], designs: [] };
+    return {
+      accessLevel: "guest",
+      signedIn: false,
+      orders: [],
+      designs: [],
+      publicKnowledge,
+    };
   }
 
   try {
-    const [ordersRes, designsRes] = await Promise.all([
+    const [ordersRes, designsRes, notifRes] = await Promise.all([
       pool.query<UserOrderRow>(
         `SELECT id, order_number, status, total_price, updated_at
          FROM public.orders
          WHERE buyer_id = $1
          ORDER BY updated_at DESC
-         LIMIT 5`,
+         LIMIT 8`,
         [user.id]
       ),
       pool.query<UserDesignRow>(
@@ -111,7 +257,11 @@ async function fetchLiveUserContext(): Promise<LiveContext> {
          FROM public.designs
          WHERE submitted_by = $1
          ORDER BY updated_at DESC
-         LIMIT 5`,
+         LIMIT 8`,
+        [user.id]
+      ),
+      pool.query<{ c: string }>(
+        `SELECT count(*)::text AS c FROM public.notifications WHERE user_id = $1 AND is_read = false`,
         [user.id]
       ),
     ]);
@@ -139,32 +289,153 @@ async function fetchLiveUserContext(): Promise<LiveContext> {
       enrichedDesigns.push({ ...d, outstanding, received });
     }
 
-    let adminCounts: LiveContext["adminCounts"] | undefined;
+    let adminData: LiveContext["adminData"] | undefined;
     if (user.role === "admin") {
-      const [dCount, oCount, bCount] = await Promise.all([
-        pool.query<{ c: string }>(`SELECT count(*)::text AS c FROM public.designs WHERE status IN ('new', 'under_review', 'payment_submitted')`),
+      const [dCount, oCount, bCount, uCount, recentD, recentO] = await Promise.all([
+        pool.query<{ c: string }>(`SELECT count(*)::text AS c FROM public.designs WHERE status IN ('new', 'under_review', 'reviewing', 'payment_submitted')`),
         pool.query<{ c: string }>(`SELECT count(*)::text AS c FROM public.orders WHERE status = 'pending_verification'`),
         pool.query<{ c: string }>(`SELECT count(*)::text AS c FROM public.designs WHERE specs_json->'balance_receipt'->>'status' = 'pending'`),
+        pool.query<{ c: string }>(`SELECT count(*)::text AS c FROM public.profiles WHERE role = 'customer'`),
+        pool.query<any>(
+          `SELECT d.id, d.title, d.status, d.quoted_price, d.specs_json, p.full_name AS customer_name, p.email AS customer_email
+           FROM public.designs d
+           LEFT JOIN public.profiles p ON p.id = d.submitted_by
+           ORDER BY d.updated_at DESC
+           LIMIT 10`
+        ),
+        pool.query<any>(
+          `SELECT o.id, o.order_number, o.status, o.total_price, p.full_name AS customer_name, p.email AS customer_email
+           FROM public.orders o
+           LEFT JOIN public.profiles p ON p.id = o.buyer_id
+           ORDER BY o.updated_at DESC
+           LIMIT 10`
+        ),
       ]);
-      adminCounts = {
-        pendingDesigns: Number(dCount.rows[0]?.c || 0),
-        pendingOrders: Number(oCount.rows[0]?.c || 0),
-        pendingBalances: Number(bCount.rows[0]?.c || 0),
+
+      const matchedRecords: NonNullable<LiveContext["adminData"]>["matchedRecords"] = [];
+      const terms = extractSearchTerms(message);
+      for (const term of terms) {
+        const pattern = `%${term}%`;
+        const [mDesigns, mOrders, mUsers] = await Promise.all([
+          pool.query<any>(
+            `SELECT d.id, d.title, d.status, d.quoted_price, p.full_name, p.email
+             FROM public.designs d
+             LEFT JOIN public.profiles p ON p.id = d.submitted_by
+             WHERE d.title ILIKE $1 OR p.full_name ILIKE $1 OR p.email ILIKE $1
+             ORDER BY d.updated_at DESC
+             LIMIT 3`,
+            [pattern]
+          ),
+          pool.query<any>(
+            `SELECT o.id, o.order_number, o.status, o.total_price, p.full_name, p.email
+             FROM public.orders o
+             LEFT JOIN public.profiles p ON p.id = o.buyer_id
+             WHERE o.order_number ILIKE $1 OR p.full_name ILIKE $1 OR p.email ILIKE $1
+             ORDER BY o.updated_at DESC
+             LIMIT 3`,
+            [pattern]
+          ),
+          pool.query<any>(
+            `SELECT id, full_name, email, role, is_active
+             FROM public.profiles
+             WHERE full_name ILIKE $1 OR email ILIKE $1
+             LIMIT 3`,
+            [pattern]
+          ),
+        ]);
+
+        for (const r of mDesigns.rows) {
+          matchedRecords.push({
+            kind: "design",
+            summary: `Design "${r.title}" (${r.status}${r.quoted_price ? `, ${Number(r.quoted_price).toLocaleString()} ETB` : ""}) by ${r.full_name || "Customer"} (${r.email || "no email"})`,
+            href: `/admin/designs?focus=${r.id}`,
+          });
+        }
+        for (const r of mOrders.rows) {
+          matchedRecords.push({
+            kind: "order",
+            summary: `Order ${r.order_number} (${r.status}, ${Number(r.total_price).toLocaleString()} ETB) for ${r.full_name || "Customer"} (${r.email || "no email"})`,
+            href: `/admin/orders`,
+          });
+        }
+        for (const r of mUsers.rows) {
+          matchedRecords.push({
+            kind: "user",
+            summary: `Account ${r.full_name} (${r.email}, role: ${r.role}, active: ${r.is_active})`,
+            href: `/admin/users`,
+          });
+        }
+      }
+
+      adminData = {
+        counts: {
+          pendingDesigns: Number(dCount.rows[0]?.c || 0),
+          pendingOrders: Number(oCount.rows[0]?.c || 0),
+          pendingBalances: Number(bCount.rows[0]?.c || 0),
+          totalCustomers: Number(uCount.rows[0]?.c || 0),
+        },
+        recentDesigns: recentD.rows.map((r: Record<string, any>) => ({
+          id: r.id,
+          title: r.title,
+          status: r.status,
+          quoted_price: r.quoted_price ? Number(r.quoted_price) : null,
+          customer_name: r.customer_name || "Customer",
+          customer_email: r.customer_email || "",
+          stage: r.specs_json?.production_stage || null,
+          balance_status: r.specs_json?.balance_receipt?.status || null,
+        })),
+        recentOrders: recentO.rows.map((r: Record<string, any>) => ({
+          id: r.id,
+          order_number: r.order_number,
+          status: r.status,
+          total_price: Number(r.total_price || 0),
+          customer_name: r.customer_name || "Customer",
+          customer_email: r.customer_email || "",
+        })),
+        matchedRecords: matchedRecords.slice(0, 8),
       };
     }
 
     return {
+      accessLevel: user.role as LiveContext["accessLevel"],
       signedIn: true,
+      userId: user.id,
       role: user.role,
       fullName: user.full_name,
+      email: user.email,
+      unreadNotifications: Number(notifRes.rows[0]?.c || 0),
       orders: ordersRes.rows,
       designs: enrichedDesigns,
-      adminCounts,
+      publicKnowledge,
+      adminData,
     };
   } catch (err) {
     console.error("Assistant context lookup failed:", err);
-    return { signedIn: true, role: user.role, fullName: user.full_name, orders: [], designs: [] };
+    return {
+      accessLevel: user.role as LiveContext["accessLevel"],
+      signedIn: true,
+      userId: user.id,
+      role: user.role,
+      fullName: user.full_name,
+      orders: [],
+      designs: [],
+      publicKnowledge,
+    };
   }
+}
+
+async function maybeExecuteSafeAction(message: string, ctx: LiveContext): Promise<string | null> {
+  if (!ctx.signedIn || !ctx.userId) return null;
+  const q = message.toLowerCase();
+  if (/(mark|clear).*(notification|notifications).*read/.test(q)) {
+    try {
+      await pool.query(`UPDATE public.notifications SET is_read = true WHERE user_id = $1 AND is_read = false`, [ctx.userId]);
+      return "Done — I've marked all of your unread notifications as read.";
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 function buildSmartResponse(
@@ -177,30 +448,73 @@ function buildSmartResponse(
   const firstName = ctx.fullName?.split(" ")[0] || "";
   const lastAssistantMsg = [...history].reverse().find((h) => h.role === "assistant")?.content || "";
 
-  // 0. Greetings & conversational check-ins (EN / AM / OM)
+  // 0. Language switch request ("do you help me in amharic", "i mean amharic language", "speak oromo")
+  if (/\b(amharic|amharich|amharinya|amarigna|speak amharic|in amharic)\b/.test(q) || /\b(afaan oromo|afan oromo|oromiffa|in oromo)\b/.test(q)) {
+    if (lang === "om") {
+      return {
+        reply: `Eeyyee ${firstName}! Afaan Oromootiin isin gargaaruu nan danda'a. Waa'ee Istudiyoo Dizaayinii, kaataaloogii, ykn ajaja keessanii maal isin gargaaru?`,
+        suggestedActions: [
+          { label: "Istudiyoo Dizaayinii", href: "/design-submission" },
+          { label: "Kaataaloogii Ilaali", href: "/products" },
+        ],
+      };
+    }
+    return {
+      reply: `አዎ ${firstName}! በአማርኛ መነጋገርና መርዳት እችላለሁ። ስለ ትዕዛዝዎ ሁኔታ፣ ስለ 3D ዲዛይን ስቱዲዮ፣ ስለ ካታሎጉ ወይም ስለ ማንኛውም አገልግሎታችን ይጠይቁኝ!`,
+      suggestedActions: [
+        { label: "ዲዛይን ስቱዲዮ", href: "/design-submission" },
+        { label: "የማሳያ ካታሎግ", href: "/products" },
+        { label: "ትዕዛዞቼ", href: ctx.signedIn ? "/dashboard/designs" : "/login" },
+      ],
+    };
+  }
+
+  // 1. Out-of-scope requests (alarms, weather, unrelated topics)
+  if (/\b(alarm|timer|weather|volcano|medication|medicine|football|soccer|recipe|joke|music)\b/.test(q)) {
+    const outOfScope: Record<Lang, string> = {
+      en: "I'm the Arenguade Packaging & Craft Academy assistant, so I can't set device alarms or look up unrelated topics. However, I can help you design custom bags/boxes, track your factory orders & balances, check Craft Academy classes, or manage your account!",
+      am: "እኔ የአረንጓዴ ፓኬጂንግ እና የዕደ ጥበብ አካዳሚ ረዳት ነኝ፤ ስለዚህ እንደ አላርም ማስተካከል ያሉ የስልክ ተግባራትን መስራት አልችልም። ነገር ግን ብጁ ማሸጊያ በማዘዝ፣ ትዕዛዝ በመከታተል ወይም ስለ አካዳሚው መረጃ ልረዳዎት እችላለሁ!",
+      om: "Ani gargaaraa Arenguade Packaging waanan ta'eef alaarmii dhaabuu ykn dhimma alaa hojjechuu hin danda'u. Garuu dizaayinii paakeejingii, hordoffii ajajaa fi barnoota akaadaamii irratti isin gargaaruu nan danda'a!",
+    };
+    return {
+      reply: outOfScope[lang],
+      suggestedActions: [
+        { label: lang === "am" ? "ዲዛይን ስቱዲዮ" : lang === "om" ? "Istudiyoo Dizaayinii" : "Design Studio", href: "/design-submission" },
+      ],
+    };
+  }
+
+  // 2. Greetings
   const isGreeting =
     /^(hey|hi|hello|hola|selam|salam|akkam|good\s*(morning|afternoon|evening)|how are you|are you (there|here)|you there|anyone there|testing|test)[\s!?.]*$/i.test(q) ||
-    /(ሰላም|እንዴት|እንደት|ደህና|ነሽ|ነህ|ነስህ|akkam|nagaa|fayyaa)/.test(q) && q.length < 40;
+    (/(ሰላም|እንዴት|እንደት|ደህና|ነሽ|ነህ|ነስህ|akkam|nagaa|fayyaa)/.test(q) && q.length < 40);
 
   if (isGreeting) {
     const greetings: Record<Lang, string> = {
       en: ctx.signedIn
-        ? `Hey ${firstName || "there"}! I'm doing great and ready to help. You currently have ${ctx.designs.length} design brief(s) and ${ctx.orders.length} order(s) on your account — would you like to check an order status, start a custom packaging design, or learn how Arenguade works?`
-        : "Hey! I'm right here and ready to help. Ask me about Arenguade's eco-friendly packaging, how to use the 3D Design Studio, why our Catalog is showcase-only, or sign in to check your live orders!",
+        ? ctx.role === "admin" && ctx.adminData
+          ? `Hey ${firstName}! Ready to assist. Right now there are ${ctx.adminData.counts.pendingDesigns} pending design(s), ${ctx.adminData.counts.pendingOrders} order(s) awaiting verification, and ${ctx.adminData.counts.pendingBalances} balance receipt(s) to review.`
+          : `Hey ${firstName}! I'm doing great. You currently have ${ctx.designs.length} design brief(s) and ${ctx.orders.length} order(s) on your account — how can I help you today?`
+        : "Hey! I'm your Arenguade Packaging Assistant. Ask me about our custom bags & boxes, Design Studio pricing, Showcase Catalog, or sign in to track your orders.",
       am: ctx.signedIn
-        ? `ሰላም ${firstName}! በጣም ደህና ነኝ፣ እንኳን ደህና መጡ። በአካውንትዎ ላይ ${ctx.designs.length} የዲዛይን ጥያቄ(ዎች) እና ${ctx.orders.length} ትዕዛዝ(ዎች) አሉ። ስለ ትዕዛዝዎ ሁኔታ ማወቅ ይፈልጋሉ ወይስ አዲስ ብጁ ማሸጊያ መስራት?`
-        : "ሰላም! በጣም ደህና ነኝ፣ እንኳን ደህና መጡ። ስለ አረንጓዴ የወረቀት ማሸጊያ ፕሮጀክት፣ ስለ ዲዛይን ስቱዲዮ ወይም ስለ ትዕዛዝ አሰራር ማንኛውንም ጥያቄ ይጠይቁኝ!",
+        ? `ሰላም ${firstName}! በጣም ደህና ነኝ። በአካውንትዎ ላይ ${ctx.designs.length} የዲዛይን ጥያቄ(ዎች) እና ${ctx.orders.length} ትዕዛዝ(ዎች) አሉ። ዛሬ በምን ልርዳዎት?`
+        : "ሰላም! እንኳን ወደ አረንጓዴ ፓኬጂንግ በደህና መጡ። ስለ ብጁ ማሸጊያ፣ ዲዛይን ስቱዲዮ ወይም የትዕዛዝ አሰራር ማንኛውንም ጥያቄ ይጠይቁኝ!",
       om: ctx.signedIn
-        ? `Akkam ${firstName}! Fayyaa koo ti, baga nagaan dhuftan. Akkaawuntii keessan irratti dizaayinii ${ctx.designs.length} fi ajaja ${ctx.orders.length} qabdu. Haala ajaja keessanii ilaaluu barbaaddu moo paakeejingii haaraa hojjechuu?`
-        : "Akkam! Fayyaa koo ti, baga nagaan dhuftan. Waa'ee pirojektii Arenguade, Istudiyoo Dizaayinii ykn adeemsa ajajaa waan barbaaddan na gaafadhaa!",
+        ? `Akkam ${firstName}! Fayyaa koo ti. Akkaawuntii keessan irratti dizaayinii ${ctx.designs.length} fi ajaja ${ctx.orders.length} qabdu. Har'a maaliin isin gargaaru?`
+        : "Akkam! Baga gara Arenguade Packaging nagaan dhuftan. Waa'ee paakeejingii, Istudiyoo Dizaayinii ykn ajajaa na gaafadhaa!",
     };
     return {
       reply: greetings[lang],
       suggestedActions: ctx.signedIn
-        ? [
-            { label: lang === "am" ? "ዲዛይኖቼ" : lang === "om" ? "Dizaayinii Koo" : "My Custom Designs", href: "/dashboard/designs" },
-            { label: lang === "am" ? "ዲዛይን ስቱዲዮ" : lang === "om" ? "Istudiyoo Dizaayinii" : "Design Studio", href: "/design-submission" },
-          ]
+        ? ctx.role === "admin"
+          ? [
+              { label: "Admin Designs", href: "/admin/designs" },
+              { label: "Admin Orders", href: "/admin/orders" },
+            ]
+          : [
+              { label: lang === "am" ? "ዲዛይኖቼ" : lang === "om" ? "Dizaayinii Koo" : "My Custom Designs", href: "/dashboard/designs" },
+              { label: lang === "am" ? "ዲዛይን ስቱዲዮ" : lang === "om" ? "Istudiyoo Dizaayinii" : "Design Studio", href: "/design-submission" },
+            ]
         : [
             { label: lang === "am" ? "ዲዛይን ስቱዲዮ" : lang === "om" ? "Istudiyoo Dizaayinii" : "Design Studio", href: "/design-submission" },
             { label: lang === "am" ? "ካታሎግ ይመልከቱ" : lang === "om" ? "Kaataaloogii Ilaali" : "Showcase Catalog", href: "/products" },
@@ -208,11 +522,61 @@ function buildSmartResponse(
     };
   }
 
-  // 1. Live Order / Design Tracking questions
-  if (/(where|order|track|status|my design|balance|outstanding|paid|payment|receipt|delivery|arn-|ትዕዛዝ|የት|ሁኔታ|ክፍያ|ደረሰኝ|ajaja|eessa|haala|kaffaltii)/.test(q)) {
+  // 3. Cross-Account Privacy Restriction vs Admin Cross-Account Access
+  const asksOtherAccount =
+    /\b(other|another|someone|anyone|all users|all customers|customer's|bethel|company's)\b.*\b(account|order|orders|design|designs|email|phone|balance)\b/.test(q) ||
+    /\b(list|show|get|access)\b.*\b(all|other)\b.*\b(orders|designs|users|accounts)\b/.test(q);
+
+  if (asksOtherAccount) {
+    if (ctx.role === "admin" && ctx.adminData) {
+      const matches = ctx.adminData.matchedRecords;
+      if (matches.length > 0) {
+        return {
+          reply: `Admin Lookup Results:\n• ${matches.map((m) => m.summary).join("\n• ")}`,
+          suggestedActions: matches
+            .filter((m) => m.href)
+            .slice(0, 3)
+            .map((m) => ({ label: `Open ${m.kind}`, href: m.href! })),
+        };
+      }
+      const recent = ctx.adminData.recentDesigns.slice(0, 3);
+      return {
+        reply: `Admin Overview (${ctx.adminData.counts.totalCustomers} customers): ${ctx.adminData.counts.pendingDesigns} pending design(s), ${ctx.adminData.counts.pendingOrders} pending order(s), ${ctx.adminData.counts.pendingBalances} balance receipt(s) awaiting verification. Latest briefs: ${recent.map((d) => `"${d.title}" by ${d.customer_name} (${d.status})`).join("; ")}.`,
+        suggestedActions: [
+          { label: "Admin Designs", href: "/admin/designs" },
+          { label: "Admin Users", href: "/admin/users" },
+        ],
+      };
+    }
+
+    const denied: Record<Lang, string> = {
+      en: "For customer privacy and security, I can only access your own orders, designs, and balances. Only Administrators have permission to look up other customers' accounts.",
+      am: "ለደንበኞች ግላዊነት እና ደህንነት ሲባል የእርስዎን ትዕዛዞች እና ዲዛይኖች ብቻ ማየት እችላለሁ። የሌሎች ሰዎችን አካውንት ማየት የሚችሉት አስተዳዳሪዎች (Admin) ብቻ ናቸው።",
+      om: "Nageenya fi iccitii maamiltootaa eeguuf ajajaa fi dizaayinii keessan qofa ilaaluu nan danda'a. Akkaawuntii nama biraa ilaaluu kan danda'an Admin qofa.",
+    };
+    return {
+      reply: denied[lang],
+      suggestedActions: [{ label: "My Designs", href: "/dashboard/designs" }],
+    };
+  }
+
+  // 4. Admin Matched Records Lookup
+  if (ctx.role === "admin" && ctx.adminData && ctx.adminData.matchedRecords.length > 0) {
+    const matches = ctx.adminData.matchedRecords;
+    return {
+      reply: `Here is what I found in the system:\n• ${matches.map((m) => m.summary).join("\n• ")}`,
+      suggestedActions: matches
+        .filter((m) => m.href)
+        .slice(0, 3)
+        .map((m) => ({ label: `Open ${m.kind}`, href: m.href! })),
+    };
+  }
+
+  // 5. Orders / Designs / Balances / Admin Queues (require real order/design keywords — NOT bare "where")
+  if (/\b(order|orders|track|tracking|my design|my designs|balance|outstanding|paid|payment|receipt|delivery|arn-|queue|pending)\b/.test(q) || /(ትዕዛዝ|ክፍያ|ደረሰኝ|ajaja|kaffaltii)/.test(q)) {
     if (!ctx.signedIn) {
       const msg: Record<Lang, string> = {
-        en: "Sign in first and I can immediately check your live orders, production stages, delivery location, and any remaining ETB balance.",
+        en: "Please sign in first so I can check your live orders, production stages, delivery location, and remaining ETB balance.",
         am: "የእርስዎን ትዕዛዞች፣ የምርት ደረጃ እና ቀሪ ክፍያ ለማየት እባክዎ መጀመሪያ ይግቡ።",
         om: "Ajaja keessan, sadarkaa oomishaa fi kaffaltii hafe ilaaluuf jalqaba seenaa.",
       };
@@ -222,10 +586,10 @@ function buildSmartResponse(
       };
     }
 
-    if (ctx.role === "admin" && ctx.adminCounts && /(admin|queue|pending|verify|review)/.test(q)) {
-      const { pendingDesigns, pendingOrders, pendingBalances } = ctx.adminCounts;
+    if (ctx.role === "admin" && ctx.adminData && /\b(admin|queue|pending|verify|review|all)\b/.test(q)) {
+      const { pendingDesigns, pendingOrders, pendingBalances } = ctx.adminData.counts;
       return {
-        reply: `Admin Queue Summary: ${pendingDesigns} design brief(s) awaiting review/quote, ${pendingOrders} order(s) pending deposit verification, and ${pendingBalances} final balance receipt(s) waiting for your verification.`,
+        reply: `Admin Queue: ${pendingDesigns} design brief(s) awaiting review/quote, ${pendingOrders} order(s) pending deposit verification, and ${pendingBalances} final balance receipt(s) waiting for bank verification.`,
         suggestedActions: [
           { label: "Admin Designs", href: "/admin/designs" },
           { label: "Admin Orders", href: "/admin/orders" },
@@ -241,15 +605,12 @@ function buildSmartResponse(
       const latest = ctx.orders[0];
       lines.push(
         lang === "am"
-          ? `የቅርብ ጊዜ ትዕዛዝዎ ${latest.order_number} አሁን "${latest.status.replaceAll("_", " ")}" ደረጃ ላይ ነው (ጠቅላላ: ${Number(latest.total_price).toLocaleString()} ETB)።`
+          ? `የቅርብ ጊዜ ትዕዛዝዎ ${latest.order_number} "${latest.status.replaceAll("_", " ")}" ደረጃ ላይ ነው (${Number(latest.total_price).toLocaleString()} ETB)።`
           : lang === "om"
-          ? `Ajajni keessan dhihoo ${latest.order_number} sadarkaa "${latest.status.replaceAll("_", " ")}" irra jira (Waliigala: ${Number(latest.total_price).toLocaleString()} ETB).`
-          : `Your latest order ${latest.order_number} is currently "${latest.status.replaceAll("_", " ")}" (Total: ${Number(latest.total_price).toLocaleString()} ETB).`
+          ? `Ajajni keessan ${latest.order_number} sadarkaa "${latest.status.replaceAll("_", " ")}" irra jira (${Number(latest.total_price).toLocaleString()} ETB).`
+          : `Order ${latest.order_number} is "${latest.status.replaceAll("_", " ")}" (${Number(latest.total_price).toLocaleString()} ETB).`
       );
-      actions.push({
-        label: lang === "am" ? `ትዕዛዝ ${latest.order_number}` : lang === "om" ? `Ajaja ${latest.order_number}` : `Track ${latest.order_number}`,
-        href: `/dashboard/orders/${latest.id}`,
-      });
+      actions.push({ label: `Track ${latest.order_number}`, href: `/dashboard/orders/${latest.id}` });
     }
 
     if (ctx.designs.length > 0) {
@@ -258,131 +619,123 @@ function buildSmartResponse(
       const loc = d.specs_json?.current_location ? ` · Location: ${d.specs_json.current_location}` : "";
       const bal =
         typeof d.outstanding === "number" && d.outstanding > 0
-          ? ` · Remaining balance: ${d.outstanding.toLocaleString()} ETB`
+          ? ` · Balance due: ${d.outstanding.toLocaleString()} ETB`
           : d.outstanding === 0
           ? " · Paid in full"
           : "";
-      lines.push(
-        lang === "am"
-          ? `የዲዛይን ጥያቄ "${d.title}": ሁኔታ ${d.status.replaceAll("_", " ")}${stage}${loc}${bal}`
-          : lang === "om"
-          ? `Dizaayinii "${d.title}": haala ${d.status.replaceAll("_", " ")}${stage}${loc}${bal}`
-          : `Design brief "${d.title}": status ${d.status.replaceAll("_", " ")}${stage}${loc}${bal}.`
-      );
-      actions.push({
-        label: lang === "am" ? "ዲዛይኖቼን ክፈት" : lang === "om" ? "Dizaayinii Koo" : "Open Design Tracker",
-        href: `/dashboard/designs?id=${d.id}`,
-      });
+      lines.push(`Design "${d.title}": ${d.status.replaceAll("_", " ")}${stage}${loc}${bal}.`);
+      actions.push({ label: "Open Design Tracker", href: `/dashboard/designs?id=${d.id}` });
     }
 
     if (lines.length === 0) {
       const empty: Record<Lang, string> = {
-        en: "You don't have any submitted design briefs or orders on this account yet. Whenever you're ready, open the Design Studio to configure your first custom packaging batch!",
-        am: "በዚህ አካውንት እስካሁን ምንም የዲዛይን ጥያቄ ወይም ትዕዛዝ አላስገቡም። የመጀመሪያውን ትዕዛዝ ለመጀመር ዲዛይን ስቱዲዮን ይክፈቱ!",
-        om: "Akkaawuntii kana irratti hanga ammaatti dizaayinii ykn ajaja hin ergine. Ajaja jalqabaa eegaluuf Istudiyoo Dizaayinii banaa!",
+        en: "You don't have any design briefs or orders on your account yet. Open the Design Studio to configure your first custom packaging batch!",
+        am: "በአካውንትዎ ላይ እስካሁን ምንም የዲዛይን ጥያቄ ወይም ትዕዛዝ የለም። የመጀመሪያውን ትዕዛዝ ለመጀመር ዲዛይን ስቱዲዮን ይክፈቱ!",
+        om: "Akkaawuntii keessan irratti hanga ammaatti dizaayinii ykn ajaja hin qabdan. Ajaja jalqabaa eegaluuf Istudiyoo Dizaayinii banaa!",
       };
       return {
         reply: empty[lang],
-        suggestedActions: [{ label: lang === "am" ? "ዲዛይን ስቱዲዮ" : lang === "om" ? "Istudiyoo Dizaayinii" : "Open Design Studio", href: "/design-submission" }],
+        suggestedActions: [{ label: "Open Design Studio", href: "/design-submission" }],
       };
     }
 
     return { reply: lines.join(" "), suggestedActions: actions };
   }
 
-  // 2. Project Overview ("about this project", "know about", "what is arenguade", "how does this work")
-  if (/(project|about|arenguade|what is|who are|explain|know about|help me|how it works|ፕሮጀክት|ስለ|ምንድነው|አረንጓዴ|እንዴት ይሰራል|waa'ee|maali|akkamitti)/.test(q)) {
+  // 6. Project Overview / Contact / Bank Accounts
+  if (/(project|about|arenguade|what is|who are|contact|phone|email|address|bank|ፕሮጀክት|ስለ|ምንድነው|አድራሻ|ስልክ|ባንክ|waa'ee|maali)/.test(q)) {
+    const types = ctx.publicKnowledge.enabledProductTypes.join(", ");
+    const banks = ctx.publicKnowledge.bankAccounts.map((b) => `${b.bank_name} (${b.account_number})`).join(", ");
     const about: Record<Lang, string> = {
-      en: "Welcome to Ethiopia Arenguade Paper Product! This platform connects businesses in Ethiopia directly to our Addis Ababa packaging factory. You can: 1) Browse our Showcase Catalog (/products) to see real client-branded Paper Bags, Corrugated Boxes, and Safety Boxes, 2) Customize your own packaging with live pricing in the 3D Design Studio (/design-submission), 3) Track quotes, bank deposit/balance verification, and delivery stages in real time (/dashboard/designs), and 4) Join hands-on or live online packaging workshops in our Craft Academy (/learn).",
-      am: "ወደ ኢትዮጵያ አረንጓዴ የወረቀት ምርት እንኳን ደህና መጡ! ይህ ፕላትፎርም በአዲስ አበባ ከሚገኘው የማሸጊያ ፋብሪካችን ጋር በቀጥታ ያገናኝዎታል። 1) በካታሎጋችን (/products) ለተለያዩ ድርጅቶች የተሰሩ የወረቀት ቦርሳዎችን፣ ካርቶኖችን እና የሴፍቲ ቦክሶችን ማየት፣ 2) በ3D ዲዛይን ስቱዲዮ (/design-submission) የራስዎን መጠን፣ ቀለም እና ሎጎ መርጠው ዋጋ ማስላት፣ 3) የትዕዛዝ፣ የክፍያ ማረጋገጫ እና የማድረሻ ሂደቱን በቀጥታ መከታተል፣ እንዲሁም 4) በዕደ ጥበብ አካዳሚ ስልጠና መውሰድ ይችላሉ።",
-      om: "Baga gara Oomisha Waraqaa Arenguade Itoophiyaatti nagaan dhuftan! Weebsaayitiin kun warshaa paakeejingii keenya Finfinnee jiru waliin kallattiin isin wal qunnamsiisa. 1) Kaataaloogii (/products) keessatti hojiiwwan dhaabbilee biroof hojjetaman ilaaluu, 2) Istudiyoo Dizaayinii 3D (/design-submission) keessatti boorsaa waraqaa, kaartonii ykn safety box dizaayinii gochuu, 3) Sadarkaa oomishaa fi kaffaltii hordofuu, akkasumas 4) Akaadaamii Ogummaa irratti leenjii fudhachuu dandeessu.",
+      en: `${ctx.publicKnowledge.companyName} (${ctx.publicKnowledge.address}) manufactures custom ${types}. Browse client-branded samples in the Showcase Catalog (/products), customize specs & get instant estimates in the 3D Design Studio (/design-submission), track production & balances in /dashboard/designs, or join Craft Academy workshops (/learn).${banks ? ` Active deposit banks: ${banks}.` : ""}`,
+      am: `${ctx.publicKnowledge.companyName} (${ctx.publicKnowledge.address}) በኢትዮጵያ ውስጥ ብጁ ${types} ያመርታል። በካታሎጋችን (/products) የናሙና ስራዎችን ማየት፣ በ3D ዲዛይን ስቱዲዮ (/design-submission) የራስዎን ማዘዝ፣ የምርትና የክፍያ ሂደትን መከታተል እና በዕደ ጥበብ አካዳሚ (/learn) መማር ይችላሉ።`,
+      om: `${ctx.publicKnowledge.companyName} (${ctx.publicKnowledge.address}) Itoophiyaa keessatti ${types} oomisha. Kaataaloogii (/products) keessatti agarsiisa ilaaluu, Istudiyoo Dizaayinii (/design-submission) keessatti ajajuu, fi Akaadaamii (/learn) irratti barachuu dandeessu.`,
     };
     return {
       reply: about[lang],
       suggestedActions: [
-        { label: lang === "am" ? "3D ዲዛይን ስቱዲዮ" : lang === "om" ? "Istudiyoo Dizaayinii" : "Open Design Studio", href: "/design-submission" },
-        { label: lang === "am" ? "የማሳያ ካታሎግ" : lang === "om" ? "Kaataaloogii Ilaali" : "View Showcase Catalog", href: "/products" },
-        { label: lang === "am" ? "ሙሉ መመሪያ" : lang === "om" ? "Qajeelfama Guutuu" : "Full Help Guide", href: "/help" },
+        { label: "Design Studio", href: "/design-submission" },
+        { label: "Showcase Catalog", href: "/products" },
+        { label: "Full Help Guide", href: "/help" },
       ],
     };
   }
 
-  // 3. Catalog / Showcase / Cart
-  if (/(catalog|showcase|cart|buy|direct|sample|ካታሎግ|ጋሪ|ሾውኬዝ|kaataaloogii|agarsiisa)/.test(q)) {
+  // 7. Catalog / Showcase / Cart
+  if (/(catalog|showcase|cart|buy|sample|ካታሎግ|ጋሪ|ሾውኬዝ|kaataaloogii|agarsiisa)/.test(q)) {
+    const sampleNames = ctx.publicKnowledge.showcaseSamples.slice(0, 3).map((s) => s.name).join(", ");
     const replies: Record<Lang, string> = {
-      en: "Our Packaging Catalog (/products) is a showcase of custom packaging built for specific partner companies with their own brand names and logos. Because those items belong to other brands, there is no shopping cart—instead, click 'Customize Similar' on any item to open the Design Studio with your own branding.",
-      am: "የማሸጊያ ካታሎጋችን ለተወሰኑ ድርጅቶች በራሳቸው ስምና ሎጎ የተሰሩ የማሳያ ናሙናዎችን ያሳያል። እነዚህ ምርቶች በሌላ ድርጅት ስም የተሰሩ ስለሆኑ የግዢ ጋሪ የለም። በምትኩ 'ተመሳሳይ ይዘዙ' የሚለውን በመጫን በራስዎ ስም ማዘዝ ይችላሉ።",
-      om: "Kaataaloogiin keenya agarsiisa paakeejingii dhaabbilee biroof maqaa fi loogoo isaaniitiin hojjetaman qofa dha. Kanaafuu kaartiin bittaa hin jiru—'Kan Fakkaatu Ajaji' tuquun maqaa keessaniin ajajuu dandeessu.",
+      en: `Our Packaging Catalog (/products) is a showcase of custom packaging built for specific partner companies with their own branding${sampleNames ? ` (like ${sampleNames})` : ""}. There is no shopping cart because those items belong to other brands—click 'Customize Similar' on any item to configure your own batch in the Design Studio.`,
+      am: "የማሸጊያ ካታሎጋችን (/products) ለተወሰኑ ድርጅቶች በራሳቸው ስምና ሎጎ የተሰሩ የማሳያ ናሙናዎችን ያሳያል። የሌላ ድርጅት ምርት ስለሆነ የግዢ ጋሪ የለም፤ 'ተመሳሳይ ይዘዙ' የሚለውን በመጫን በራስዎ ስም ማዘዝ ይችላሉ።",
+      om: "Kaataaloogiin keenya (/products) agarsiisa paakeejingii dhaabbilee biroof maqaa isaaniitiin hojjetaman qofa dha. Kanaafuu kaartiin bittaa hin jiru—'Kan Fakkaatu Ajaji' tuquun maqaa keessaniin ajajuu dandeessu.",
     };
     return {
       reply: replies[lang],
       suggestedActions: [
-        { label: lang === "am" ? "ካታሎግ ይመልከቱ" : lang === "om" ? "Kaataaloogii Ilaali" : "Browse Showcase", href: "/products" },
-        { label: lang === "am" ? "ዲዛይን ስቱዲዮ" : lang === "om" ? "Istudiyoo Dizaayinii" : "Open Design Studio", href: "/design-submission" },
+        { label: "Browse Showcase", href: "/products" },
+        { label: "Open Design Studio", href: "/design-submission" },
       ],
     };
   }
 
-  // 4. Design Studio / Pricing / Products / GSM
+  // 8. Design Studio / Pricing / Specs
   if (/(design|studio|quote|custom|bag|box|corrugated|safety|gsm|price|cost|moq|ዲዛይን|ስቱዲዮ|ዋጋ|ቦርሳ|ካርቶን|dizaayinii|istudiyoo|gatii)/.test(q)) {
     const replies: Record<Lang, string> = {
-      en: "In the Design Studio (/design-submission), you can configure Paper Bags, Corrugated Boxes, or Biohazard Safety Boxes. Choose dimensions, paper GSM weight, handle/closure style, print finish, and quantity to see an instant price estimate—or upload your own .AI/.PDF/.PNG artwork. Once submitted, our engineers review and send your official quote.",
-      am: "በዲዛይን ስቱዲዮ (/design-submission) የወረቀት ቦርሳ፣ ኮሩጌትድ ካርቶን ወይም ሴፍቲ ቦክስ ማዘዝ ይችላሉ። መጠን፣ የወረቀት ክብደት (GSM)፣ መያዣ፣ ህትመት እና ብዛት ሲመርጡ ግምታዊ ዋጋ ወዲያውኑ ይታያል። ከላኩ በኋላ መሐንዲሶቻችን ገምግመው ትክክለኛ ዋጋ ይልኩልዎታል።",
-      om: "Istudiyoo Dizaayinii (/design-submission) keessatti boorsaa waraqaa, kaartonii ykn safety box qopheessuu dandeessu. Safartuu, ulfaatina GSM, qabannaa, maxxansa fi baay'ina yoo filattan gatiin tilmaamaa battalumatti mul'ata.",
+      en: "In the 3D Design Studio (/design-submission), select Paper Bag, Corrugated Box, or Safety Box, pick dimensions, GSM weight, handles, print finish, and quantity to see an instant price estimate—or upload your artwork (.AI/.PDF/.PNG). Our engineers review your brief and send a formal quote.",
+      am: "በ3D ዲዛይን ስቱዲዮ (/design-submission) የወረቀት ቦርሳ፣ ኮሩጌትድ ካርቶን ወይም ሴፍቲ ቦክስ መርጠው መጠን፣ GSM፣ መያዣ እና ብዛት ሲያስገቡ ግምታዊ ዋጋ ወዲያውኑ ይታያል።",
+      om: "Istudiyoo Dizaayinii 3D (/design-submission) keessatti boorsaa waraqaa, kaartonii ykn safety box filachuun safartuu, GSM fi baay'ina yoo galchitan gatiin tilmaamaa battalumatti mul'ata.",
     };
     return {
       reply: replies[lang],
-      suggestedActions: [{ label: lang === "am" ? "ዲዛይን ስቱዲዮ ክፈት" : lang === "om" ? "Istudiyoo Dizaayinii" : "Go to Design Studio", href: "/design-submission" }],
+      suggestedActions: [{ label: "Go to Design Studio", href: "/design-submission" }],
     };
   }
 
-  // 5. Password / Profile / Account
-  if (/(password|profile|account|security|login|reset|የይለፍ|መገለጫ|መለያ|jecha darbii|piroofaayilii|herrega)/.test(q)) {
+  // 9. Password / Profile
+  if (/(password|profile|security|reset|የይለፍ|መገለጫ|jecha darbii|piroofaayilii)/.test(q)) {
     const replies: Record<Lang, string> = {
-      en: "You can update your name, phone number, or change your password anytime on the Profile page (/profile) under 'Security & Password'. If you forgot your password on the login page, use 'Forgot Password' and the email link will take you straight to the reset form.",
-      am: "ስምዎን፣ ስልክዎን ወይም የይለፍ ቃልዎን ለመቀየር ወደ መገለጫ ገጽ (/profile) ይሂዱ እና 'ደህንነት እና የይለፍ ቃል' ክፍልን ይጠቀሙ። የይለፍ ቃል ከረሱ ደግሞ የመግቢያ ገጹ ላይ 'Forgot Password' ይጫኑ።",
+      en: "Update your name, phone, or password anytime on your Profile page (/profile) under 'Security & Password'. If you forgot your password, click 'Forgot Password' on the login screen.",
+      am: "ስምዎን፣ ስልክዎን ወይም የይለፍ ቃልዎን ለመቀየር ወደ መገለጫ ገጽ (/profile) ይሂዱ እና 'ደህንነት እና የይለፍ ቃል' ክፍልን ይጠቀሙ።",
       om: "Maqaa, bilbila ykn jecha darbii keessan jijjiiruuf fuula Piroofaayilii (/profile) banaatii kutaa 'Nageenya fi Jecha Darbii' fayyadamaa.",
     };
     return {
       reply: replies[lang],
-      suggestedActions: [{ label: lang === "am" ? "መገለጫ ክፈት" : lang === "om" ? "Piroofaayilii Bani" : "Open Profile Settings", href: "/profile" }],
+      suggestedActions: [{ label: "Open Profile Settings", href: "/profile" }],
     };
   }
 
-  // 6. Academy / Workshops
+  // 10. Academy / Workshops
   if (/(learn|academy|class|workshop|live|አካዳሚ|ስልጠና|akaadaamii|leenjii)/.test(q)) {
+    const count = ctx.publicKnowledge.upcomingWorkshops.length;
     const replies: Record<Lang, string> = {
-      en: "Our Craft Academy offers hands-on Addis Ababa studio classes and live online LiveKit workshops on packaging design and paper craft. Check upcoming sessions on /learn/schedule.",
-      am: "የዕደ ጥበብ አካዳሚያችን በአዲስ አበባ በአካል የሚሰጡ እና በኦንላይን በLiveKit የሚተላለፉ የማሸጊያ ስልጠናዎችን ይሰጣል። መርሃ ግብሩን /learn/schedule ላይ ይመልከቱ።",
-      om: "Akaadaamiin Ogummaa keenya leenjii qaamaan Finfinnee fi toora interneetii LiveKit tiin kennama. Sagantaa isaa /learn/schedule irratti ilaalaa.",
+      en: `Our Craft Academy offers hands-on Addis Ababa studio classes and live LiveKit masterclasses${count ? ` (${count} upcoming session(s) available now)` : ""}. Visit /learn/schedule to enroll.`,
+      am: "የዕደ ጥበብ አካዳሚያችን በአዲስ አበባ በአካል የሚሰጡ እና በኦንላይን በLiveKit የሚተላለፉ ስልጠናዎችን ይሰጣል። መርሃ ግብሩን /learn/schedule ላይ ይመልከቱ።",
+      om: "Akaadaamiin Ogummaa keenya leenjii qaamaan Finfinnee fi LiveKit tiin kennama. Sagantaa isaa /learn/schedule irratti ilaalaa.",
     };
     return {
       reply: replies[lang],
-      suggestedActions: [{ label: lang === "am" ? "ስልጠናዎችን ይመልከቱ" : lang === "om" ? "Leenjii Ilaali" : "View Workshops", href: "/learn/schedule" }],
+      suggestedActions: [{ label: "View Workshops", href: "/learn/schedule" }],
     };
   }
 
-  // Varied conversational fallback that avoids repeating the exact previous message
+  // Varied intelligent fallback
   const defaults: Record<Lang, string> = {
-    en: "I'm here to help with anything on Arenguade! You can ask me things like 'Where is my latest order?', 'How much does 1,000 paper bags cost?', 'Why is there no cart?', or 'How do I change my password?'",
-    am: "በአረንጓዴ ፕላትፎርም ላይ በማንኛውም ነገር ልረዳዎት እችላለሁ! ለምሳሌ 'ትዕዛዜ የት ደረሰ?'፣ 'ስለ ፕሮጀክቱ ንገረኝ'፣ 'ብጁ ቦርሳ እንዴት ልዘዝ?' ወይም 'የይለፍ ቃል እንዴት ልቀይር?' ብለው ይጠይቁኝ።",
-    om: "Waa'ee Arenguade irratti waan barbaaddan isin gargaaruu nan danda'a! Fakkeenyaaf 'Ajajni koo eessa gahe?', 'Waa'ee pirojektichaa natti himi', ykn 'Akkamittan boorsaa ajaja?' jedhaa na gaafadhaa.",
+    en: "I can help with anything on Arenguade! Try asking: 'Tell me about this project', 'Where is my latest order?', 'How do I design custom bags?', or 'How do I change my password?'",
+    am: "በአረንጓዴ ፕላትፎርም ላይ በማንኛውም ነገር ልረዳዎት እችላለሁ! ለምሳሌ 'ስለ ፕሮጀክቱ ንገረኝ'፣ 'ትዕዛዜ የት ደረሰ?' ወይም 'ብጁ ቦርሳ እንዴት ልዘዝ?' ብለው ይጠይቁኝ።",
+    om: "Waa'ee Arenguade irratti waan barbaaddan isin gargaaruu nan danda'a! 'Waa'ee pirojektichaa natti himi', 'Ajajni koo eessa gahe?' ykn 'Akkamittan ajaja?' jedhaa na gaafadhaa.",
   };
-
   const altDefaults: Record<Lang, string> = {
-    en: "Tell me what you're looking to do today — whether it's designing custom packaging, checking a quote or balance, or learning about our Addis Ababa factory!",
-    am: "ዛሬ ምን መስራት ይፈልጋሉ? ብጁ ማሸጊያ ማዘዝ፣ የዋጋ ግምት ማየት ወይም የትዕዛዝዎን ሁኔታ ማወቅ ከፈለጉ ይንገሩኝ።",
-    om: "Har'a maal hojjechuu barbaaddu? Paakeejingii ajajuu, gatii tilmaamuu ykn haala ajajaa ilaaluu yoo barbaaddan natti himaa.",
+    en: "What would you like to do next—design custom packaging, check an order/balance, or browse our client showcase?",
+    am: "ቀጥሎ ምን መስራት ይፈልጋሉ? ብጁ ማሸጊያ ማዘዝ፣ የትዕዛዝ ሁኔታ ማየት ወይም ካታሎጉን መመልከት ይችላሉ።",
+    om: "Itti aansee maal hojjechuu barbaaddu? Paakeejingii ajajuu, haala ajajaa ilaaluu ykn kaataaloogii daawwachuu dandeessu.",
   };
-
-  const reply = lastAssistantMsg === defaults[lang] ? altDefaults[lang] : defaults[lang];
 
   return {
-    reply,
+    reply: lastAssistantMsg === defaults[lang] ? altDefaults[lang] : defaults[lang],
     suggestedActions: [
-      { label: lang === "am" ? "ዲዛይን ስቱዲዮ" : lang === "om" ? "Istudiyoo Dizaayinii" : "Design Studio", href: "/design-submission" },
-      { label: lang === "am" ? "ትዕዛዞቼ" : lang === "om" ? "Ajaja Koo" : "Track Orders", href: ctx.signedIn ? "/dashboard/designs" : "/login" },
-      { label: lang === "am" ? "ሙሉ መመሪያ" : lang === "om" ? "Qajeelfama" : "Full Help Guide", href: "/help" },
+      { label: "Design Studio", href: "/design-submission" },
+      { label: "Track Orders", href: ctx.signedIn ? "/dashboard/designs" : "/login" },
+      { label: "Full Help Guide", href: "/help" },
     ],
   };
 }
@@ -403,7 +756,22 @@ export async function POST(request: NextRequest) {
 
   const { message, lang, currentPath, history = [] } = parsed.data;
   const effectiveLang = detectEffectiveLang(message, lang);
-  const liveContext = await fetchLiveUserContext();
+  const liveContext = await fetchLiveUserContext(message);
+
+  // Check if user requested a safe DB action (e.g. mark notifications read)
+  const actionReply = await maybeExecuteSafeAction(message, liveContext);
+  if (actionReply) {
+    return NextResponse.json(
+      {
+        success: true,
+        reply: actionReply,
+        suggestedActions: [{ label: "View Notifications", href: "/dashboard/notifications" }],
+        provider: "agent-action",
+      },
+      { headers: { "Cache-Control": "private, no-store", Vary: "Cookie" } }
+    );
+  }
+
   const geminiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY)?.trim();
   const openAiKey = process.env.OPENAI_API_KEY?.trim();
 
@@ -413,6 +781,8 @@ export async function POST(request: NextRequest) {
       : effectiveLang === "om"
       ? "Respond in natural, warm, accurate Afaan Oromo."
       : "Respond in clear, warm, conversational English.";
+
+  let fallbackReason = !geminiKey && !openAiKey ? "missing_api_key" : "provider_error";
 
   if (geminiKey) {
     const cleanHistory: Array<{ role: "user" | "model"; parts: Array<{ text: string }> }> = [];
@@ -443,7 +813,7 @@ export async function POST(request: NextRequest) {
       },
     ];
 
-    const models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"];
+    const models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.0-flash-lite"];
     for (const model of models) {
       try {
         const res = await fetch(
@@ -454,7 +824,7 @@ export async function POST(request: NextRequest) {
             body: JSON.stringify({
               systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
               contents,
-              generationConfig: { temperature: 0.55, maxOutputTokens: 750 },
+              generationConfig: { temperature: 0.55, maxOutputTokens: 800 },
             }),
             signal: AbortSignal.timeout(12000),
           }
@@ -464,12 +834,12 @@ export async function POST(request: NextRequest) {
           const data = await res.json();
           const text = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
           if (text) {
-            const fallback = buildSmartResponse(message, effectiveLang, liveContext, history);
+            const smart = buildSmartResponse(message, effectiveLang, liveContext, history);
             return NextResponse.json(
               {
                 success: true,
                 reply: text,
-                suggestedActions: fallback.suggestedActions,
+                suggestedActions: smart.suggestedActions,
                 provider: "gemini",
                 model,
               },
@@ -477,10 +847,12 @@ export async function POST(request: NextRequest) {
             );
           }
         } else {
+          fallbackReason = `gemini_${res.status}`;
           const errBody = await res.text().catch(() => "");
           console.warn(`Gemini ${model} failed (${res.status}):`, errBody.slice(0, 200));
         }
       } catch (err) {
+        fallbackReason = "gemini_network_error";
         console.warn(`Gemini ${model} request error:`, err);
       }
     }
@@ -497,7 +869,7 @@ export async function POST(request: NextRequest) {
         body: JSON.stringify({
           model: "gpt-4o-mini",
           temperature: 0.55,
-          max_tokens: 700,
+          max_tokens: 750,
           messages: [
             { role: "system", content: SYSTEM_PROMPT },
             ...history.map((h) => ({ role: h.role, content: h.content })),
@@ -513,12 +885,12 @@ export async function POST(request: NextRequest) {
         const data = await res.json();
         const text = data?.choices?.[0]?.message?.content?.trim();
         if (text) {
-          const fallback = buildSmartResponse(message, effectiveLang, liveContext, history);
+          const smart = buildSmartResponse(message, effectiveLang, liveContext, history);
           return NextResponse.json(
             {
               success: true,
               reply: text,
-              suggestedActions: fallback.suggestedActions,
+              suggestedActions: smart.suggestedActions,
               provider: "openai",
             },
             { headers: { "Cache-Control": "private, no-store", Vary: "Cookie" } }
@@ -537,6 +909,7 @@ export async function POST(request: NextRequest) {
       reply: smart.reply,
       suggestedActions: smart.suggestedActions,
       provider: "guided-assistant",
+      fallbackReason: liveContext.role === "admin" ? fallbackReason : undefined,
     },
     { headers: { "Cache-Control": "private, no-store", Vary: "Cookie" } }
   );

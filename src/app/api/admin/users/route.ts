@@ -4,6 +4,7 @@ import { pool } from "@/utils/db";
 import { logAuditEvent } from "@/utils/audit";
 import { isValidUUID } from "@/utils/validation";
 import { createAdminClient } from "@/utils/supabase/admin";
+import { sendStaffWelcomeEmail } from "@/utils/emailTemplates";
 
 // GET /api/admin/users - List all platform users with filtering & pagination
 export async function GET(request: NextRequest) {
@@ -258,6 +259,14 @@ export async function POST(request: NextRequest) {
         role: assignedRole,
         fullName: fullName.trim(),
       },
+    });
+
+    // 4. Send welcome email to the new staff member with their credentials
+    void sendStaffWelcomeEmail({
+      email: trimmedEmail,
+      fullName: fullName.trim(),
+      role: assignedRole,
+      temporaryPassword: userPassword,
     });
 
     return NextResponse.json({

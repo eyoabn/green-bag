@@ -3,6 +3,7 @@ import { pool } from "@/utils/db";
 import { checkRateLimit } from "@/utils/rateLimit";
 import { notifyAdmins } from "@/utils/notifications";
 import { logAuditEvent } from "@/utils/audit";
+import { sendAdminPasswordResetAlert } from "@/utils/emailTemplates";
 import { z } from "zod";
 
 export async function POST(request: NextRequest) {
@@ -46,10 +47,17 @@ export async function POST(request: NextRequest) {
     );
 
     if (profile) {
+      // In-app notification for all admins
       await notifyAdmins({
         title: "Password Reset Requested",
         body: `${profile.full_name || trimmedEmail} (${trimmedEmail}) requested a password reset link. Review in Users & Staff to send their recovery link.`,
         link: `/admin/users?focus=password-resets&email=${encodeURIComponent(trimmedEmail)}`,
+      });
+
+      // Email the admin(s) with a direct link to the queue
+      void sendAdminPasswordResetAlert({
+        customerName: profile.full_name || trimmedEmail,
+        customerEmail: trimmedEmail,
       });
 
       await logAuditEvent({

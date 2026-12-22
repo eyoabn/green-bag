@@ -80,23 +80,29 @@ export function sendRecoveryEmail(target: ResetTarget, adminId: string) {
 }
 
 export async function completeRecovery(flow: string | null, code: string, password: string) {
-  // Fast path: if the caller passes a JWT access_token directly (implicit flow fallback),
-  // skip the PKCE exchange and use it directly to set the password.
-  const isJwt = /^[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+$/.test(code) && !flow;
+  // Fast path: if the caller passes a JWT access_token directly (Supabase implicit-flow
+  // recovery token forwarded from the hash fragment), use it directly as a bearer token
+  // to call /auth/v1/user and update the password.
+  // A JWT has three base64url segments separated by dots; a PKCE code does not.
+  const isJwt = !flow && /^[A-Za-z0-9\-_]{20,}\.[A-Za-z0-9\-_]{20,}\.[A-Za-z0-9\-_]{20,}$/.test(code);
   if (isJwt) {
+    // Verify this is a Supabase-issued token for our project before using it
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "");
+    if (!url) throw new RecoveryError("Supabase is not configured.", 503);
+
+    // Use the access token to update the password via the user endpoint
     const updated = await authRequest("user", { password }, code).catch(() => null);
-    if (!updated || updated.status >= 500) throw new RecoveryError("Could not confirm the password update. Try again shortly.", 503);
-    if (updated.status === 401 || updated.status === 403) throw invalidLink();
+    if (!updated) throw new RecoveryError("Could not reach the recovery service. Please try again.", 503);
+    if (updated.status >= 500) throw new RecoveryError("Could not confirm the password update. Try again shortly.", 503);
+    if (updated.status === 401 || updated.status === 403) {
+      throw new RecoveryError("This reset link has expired or already been used. Please request a new one.", 401);
+    }
     if (!updated.ok) {
       const reason = await updated.json().catch(() => ({}));
-      throw new RecoveryError(
-        reason.code === "same_password"
-          ? "Choose a password different from your current one."
-          : "That password was not accepted. Try a stronger password.",
-        422
-      );
+      if (reason.code === "same_password") throw new RecoveryError("Choose a password different from your current one.", 422);
+      throw new RecoveryError("That password was not accepted. Try a stronger password.", 422);
     }
-    // Extract user id from JWT payload for audit log
+    // Extract user id from JWT payload for the audit log
     try {
       const payload = JSON.parse(Buffer.from(code.split(".")[1], "base64url").toString("utf8"));
       return payload.sub as string;

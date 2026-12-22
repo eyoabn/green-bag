@@ -66,6 +66,31 @@ export default function RootLayout({
       lang="en"
       className={`h-full antialiased overflow-x-hidden max-w-full ${inter.variable} ${playfair.variable}`}
     >
+      <head>
+        {/* Synchronous inline script — runs before React hydration.
+            Intercepts Supabase implicit-flow recovery hash fragments
+            (e.g. /#access_token=...&type=recovery) on any page and
+            immediately hard-redirects to /reset-password so the user
+            never sees a flash of the wrong page. */}
+        <script dangerouslySetInnerHTML={{ __html: `
+(function(){
+  try {
+    var h = window.location.hash;
+    if (!h || h === '#') return;
+    var p = new URLSearchParams(h.slice(1));
+    var type = p.get('type');
+    var token = p.get('access_token');
+    var tokenType = p.get('token_type');
+    var isRecovery = type === 'recovery' || (token && (tokenType === 'bearer' || p.has('refresh_token')));
+    if (isRecovery && window.location.pathname !== '/reset-password') {
+      var t = new URL('/reset-password', window.location.origin);
+      p.forEach(function(v,k){ t.searchParams.set(k,v); });
+      window.location.replace(t.toString());
+    }
+  } catch(e) {}
+})();
+        `.trim() }} />
+      </head>
       <body className="min-h-full flex flex-col font-sans text-stone-900 bg-[#F9F6F0] overflow-x-hidden max-w-full w-full">
         <LanguageProvider>
           <CurrencyProvider>

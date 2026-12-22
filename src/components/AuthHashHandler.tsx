@@ -1,51 +1,61 @@
 "use client";
 
 /**
- * Detects when Supabase sends a recovery token as a hash fragment to the homepage
- * (which happens when the redirect_to URL is not on the Supabase allowlist).
- * Silently redirects to /reset-password preserving the query string so the
- * reset-password page can handle the PKCE exchange.
+ * Detects when Supabase sends a recovery/magic-link token as a hash fragment
+ * (implicit-flow fallback). This happens when Supabase ignores the PKCE
+ * redirect_to and falls back to: http://localhost:3000/#access_token=...&type=recovery
+ *
+ * Strategy: use window.location.replace() (hard redirect, no history entry)
+ * so the browser fully navigates to /reset-password with the token in the
+ * query string. The reset-password page then handles the implicit-flow token.
  */
 import { useEffect } from "react";
-import { useRouter, usePathname } from "next/navigation";
+import { usePathname } from "next/navigation";
 
 export default function AuthHashHandler() {
-  const router = useRouter();
   const pathname = usePathname();
 
   useEffect(() => {
+    // Must be client-side
     if (typeof window === "undefined") return;
 
     const hash = window.location.hash;
-    if (!hash) return;
+    if (!hash || hash === "#") return;
 
-    // Parse hash fragment key=value pairs
-    const params = new URLSearchParams(hash.replace(/^#/, ""));
+    // Parse key=value pairs from the hash fragment
+    const raw = hash.startsWith("#") ? hash.slice(1) : hash;
+    const params = new URLSearchParams(raw);
+
     const type = params.get("type");
     const accessToken = params.get("access_token");
+    const tokenType = params.get("token_type");
     const code = params.get("code");
 
-    // Handle Supabase implicit-flow recovery links landing on the wrong page
-    if ((type === "recovery" || (accessToken && params.has("token_type"))) && pathname !== "/reset-password") {
-      // Convert hash params to a query string on /reset-password
-      // The reset-password page already handles stripping the hash safely
+    const isRecovery =
+      type === "recovery" ||
+      (accessToken && (tokenType === "bearer" || params.has("refresh_token")));
+
+    if (isRecovery && pathname !== "/reset-password") {
+      // Build the full target URL with all params as query string
       const target = new URL("/reset-password", window.location.origin);
-      // Pass along everything Supabase put in the hash as search params
       params.forEach((value, key) => target.searchParams.set(key, value));
-      window.history.replaceState(null, "", window.location.pathname); // clean current page URL
-      router.replace(target.pathname + target.search);
+
+      // Hard-replace so the browser fully navigates (not a SPA transition)
+      // This clears the hash from history and loads the reset page cleanly.
+      window.location.replace(target.toString());
       return;
     }
 
-    // Handle PKCE code flow arriving at wrong page (code + no flow param)
+    // Also handle a bare PKCE ?code= arriving as a hash on the wrong page
     if (code && !accessToken && pathname !== "/reset-password") {
       const target = new URL("/reset-password", window.location.origin);
       target.searchParams.set("code", code);
-      if (params.get("flow")) target.searchParams.set("flow", params.get("flow")!);
-      window.history.replaceState(null, "", window.location.pathname);
-      router.replace(target.pathname + target.search);
+      const flow = params.get("flow");
+      if (flow) target.searchParams.set("flow", flow);
+      window.location.replace(target.toString());
     }
-  }, [pathname, router]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []); // Run once on mount — hash is available immediately
 
   return null;
 }

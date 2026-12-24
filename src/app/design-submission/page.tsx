@@ -1265,6 +1265,7 @@ Manufactured by: Green Packaging Ethiopia`;
                 <button
                   key={pt.id}
                   type="button"
+                  aria-label={label}
                   aria-pressed={productType === pt.id}
                   onClick={() => setProductType(pt.id)}
                   style={productType === pt.id && studioConfig.ui_ux?.accentColor ? { backgroundColor: studioConfig.ui_ux.accentColor, borderColor: studioConfig.ui_ux.accentColor } : undefined}

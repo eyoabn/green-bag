@@ -8,12 +8,14 @@ import {
   X,
   Send,
   ArrowRight,
-  Bot,
   MessageCircle,
   Mic,
   MicOff,
   Volume2,
   VolumeX,
+  Database,
+  FileText,
+  Crown,
 } from "lucide-react";
 import { useLanguage, type Language } from "@/context/LanguageContext";
 
@@ -206,11 +208,11 @@ export default function HelpAssistant({ embedded = false }: { embedded?: boolean
         const replyText = data.reply || t.help_ai_welcome;
         const assistantId = `a-${nextIdRef.current++}`;
         if (data.provider === "gemini-rag" || data.provider === "openai-rag") {
-          setAiModeLabel("RAG + Live LLM");
+          setAiModeLabel("Concierge RAG · Live");
         } else if (data.fallbackReason) {
-          setAiModeLabel(`RAG (${data.fallbackReason})`);
+          setAiModeLabel(`Concierge RAG (${data.fallbackReason})`);
         } else {
-          setAiModeLabel("RAG Mode");
+          setAiModeLabel("Concierge RAG");
         }
         setMessages((prev) => [
           ...prev,
@@ -294,120 +296,162 @@ export default function HelpAssistant({ embedded = false }: { embedded?: boolean
 
   const chatBody = (
     <div
-      className={`flex flex-col bg-white border border-stone-200 overflow-hidden ${
+      className={`flex flex-col bg-[#FAF7F2] border border-[#E0B382]/35 overflow-hidden ${
         embedded
-          ? "rounded-3xl shadow-xl h-[540px]"
-          : "rounded-3xl shadow-2xl w-[calc(100vw-1.5rem)] sm:w-96 h-[520px] max-h-[80dvh]"
+          ? "rounded-[28px] shadow-2xl shadow-stone-900/10 h-[580px]"
+          : "rounded-[28px] shadow-2xl shadow-stone-950/25 w-[calc(100vw-1.5rem)] sm:w-[410px] h-[560px] max-h-[82dvh]"
       }`}
     >
-      {/* Header */}
-      <div className="bg-[#1E3B2E] px-5 py-4 text-white flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center text-[#E0B382]">
-            <Bot size={18} />
+      {/* Luxury Concierge Header */}
+      <div className="relative bg-gradient-to-br from-[#162C22] via-[#1E3B2E] to-[#274B3A] px-5 py-4 text-white shrink-0 border-b border-[#E0B382]/25">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="relative w-10 h-10 rounded-full bg-gradient-to-br from-[#E0B382] to-[#B6824E] p-[1.5px] shrink-0 shadow-md">
+              <div className="w-full h-full rounded-full bg-[#162C22] flex items-center justify-center text-[#E0B382]">
+                <Crown size={17} />
+              </div>
+              <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#162C22]" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="font-serif text-[15px] font-bold tracking-wide text-[#FAF7F2] truncate">
+                {t.help_ai_title}
+              </h3>
+              <p className="text-[10px] tracking-wider uppercase text-[#E0B382]/90 truncate">
+                {aiModeLabel || "Concierge RAG"} · EN · አማ · OM
+              </p>
+            </div>
           </div>
-          <div>
-            <h3 className="font-serif text-sm font-bold leading-tight">{t.help_ai_title}</h3>
-            <p className="text-[10px] text-emerald-200/80">
-              {aiModeLabel ? `${aiModeLabel} · ` : ""}Voice & Chat · EN · አማ · OM
-            </p>
-          </div>
-        </div>
-        {speakingId && (
-          <button
-            type="button"
-            onClick={stopSpeaking}
-            className="inline-flex items-center gap-1 rounded-full bg-red-500/90 hover:bg-red-600 px-2.5 py-1 text-[10px] font-bold text-white cursor-pointer"
-          >
-            <VolumeX size={12} />
-            <span>Stop</span>
-          </button>
-        )}
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              const next = !autoSpeak;
-              setAutoSpeak(next);
-              if (!next) stopSpeaking();
-            }}
-            title={autoSpeak ? "Mute auto-voice replies" : "Enable auto-voice replies"}
-            aria-label={autoSpeak ? "Mute auto-voice replies" : "Enable auto-voice replies"}
-            className={`p-1.5 rounded-full transition-colors cursor-pointer ${
-              autoSpeak ? "bg-[#E0B382] text-[#1E3B2E]" : "bg-white/10 text-white/80 hover:bg-white/20"
-            }`}
-          >
-            {autoSpeak ? <Volume2 size={14} /> : <VolumeX size={14} />}
-          </button>
-          {!embedded && (
-            <Link
-              href="/help"
-              onClick={() => setOpen(false)}
-              className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors"
-            >
-              {t.nav_help}
-            </Link>
-          )}
-          {!embedded && (
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {speakingId && (
+              <button
+                type="button"
+                onClick={stopSpeaking}
+                className="inline-flex items-center gap-1 rounded-full bg-red-500/90 hover:bg-red-600 px-2.5 py-1 text-[10px] font-bold text-white cursor-pointer shadow-xs"
+              >
+                <VolumeX size={11} />
+                <span>Stop</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
-                stopSpeaking();
-                setOpen(false);
+                const next = !autoSpeak;
+                setAutoSpeak(next);
+                if (!next) stopSpeaking();
               }}
-              className="p-1.5 rounded-full hover:bg-white/10 text-white/80 hover:text-white cursor-pointer"
-              aria-label="Close assistant"
+              title={autoSpeak ? "Mute auto-voice replies" : "Enable auto-voice replies"}
+              aria-label={autoSpeak ? "Mute auto-voice replies" : "Enable auto-voice replies"}
+              className={`p-1.5 rounded-full border transition-all cursor-pointer ${
+                autoSpeak
+                  ? "bg-[#E0B382] border-[#E0B382] text-[#162C22]"
+                  : "bg-white/10 border-white/15 text-white/80 hover:bg-white/20"
+              }`}
             >
-              <X size={16} />
+              {autoSpeak ? <Volume2 size={13} /> : <VolumeX size={13} />}
             </button>
-          )}
+            {!embedded && (
+              <Link
+                href="/help"
+                onClick={() => setOpen(false)}
+                className="text-[10px] font-semibold px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-[#FAF7F2] transition-colors"
+              >
+                {t.nav_help}
+              </Link>
+            )}
+            {!embedded && (
+              <button
+                type="button"
+                onClick={() => {
+                  stopSpeaking();
+                  setOpen(false);
+                }}
+                className="p-1.5 rounded-full hover:bg-white/10 text-white/80 hover:text-white cursor-pointer"
+                aria-label="Close assistant"
+              >
+                <X size={15} />
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Messages */}
-      <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#FAF7F2]/60">
+      {/* Editorial Conversation Feed */}
+      <div
+        ref={scrollRef}
+        className="flex-1 overflow-y-auto px-4 py-4 space-y-4 bg-[radial-gradient(circle_at_top_right,rgba(224,179,130,0.09),transparent_55%),linear-gradient(to_bottom,#FAF7F2,#F4EFE6)]"
+      >
         {[welcomeMessage, ...messages].map((m) => (
           <div
             key={m.id}
             className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}
           >
             <div
-              className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
-                m.role === "user"
-                  ? "bg-[#1E3B2E] text-white rounded-br-xs"
-                  : "bg-white border border-stone-200 text-stone-800 rounded-bl-xs shadow-2xs"
+              className={`flex items-start gap-2 max-w-[90%] ${
+                m.role === "user" ? "flex-row-reverse" : ""
               }`}
             >
-              <p className="whitespace-pre-wrap">{m.content}</p>
               {m.role === "assistant" && (
-                <div className="mt-1.5 flex items-center justify-between gap-2">
-                  {m.sources && m.sources.length > 0 ? (
-                    <span className="text-[9px] text-stone-400 truncate">
-                      Sources: {m.sources.map((s) => s.source.replace("Live Database · ", "DB: ").replace("Company Docs · ", "Doc: ")).join(" · ")}
-                    </span>
-                  ) : (
-                    <span />
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => speakText(m.id, m.content)}
-                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-stone-500 hover:text-[#1E3B2E] cursor-pointer shrink-0"
-                    aria-label={speakingId === m.id ? "Stop speaking" : "Listen to reply"}
-                  >
-                    {speakingId === m.id ? <VolumeX size={11} /> : <Volume2 size={11} />}
-                    <span>{speakingId === m.id ? "Stop" : "Listen"}</span>
-                  </button>
+                <div className="w-6 h-6 rounded-full bg-[#1E3B2E] text-[#E0B382] flex items-center justify-center text-[10px] font-serif font-bold shrink-0 mt-1 shadow-xs">
+                  A
                 </div>
               )}
+
+              <div
+                className={`rounded-2xl px-4 py-3 text-[12.5px] leading-relaxed ${
+                  m.role === "user"
+                    ? "bg-gradient-to-br from-[#1E3B2E] to-[#162C22] text-[#FAF7F2] rounded-tr-xs shadow-md border border-[#E0B382]/25"
+                    : "bg-white/95 backdrop-blur-sm border border-stone-200/90 text-stone-800 rounded-tl-xs shadow-sm"
+                }`}
+              >
+                <p className="whitespace-pre-wrap">{m.content}</p>
+
+                {m.role === "assistant" && (
+                  <div className="mt-2.5 pt-2 border-t border-stone-100 flex items-center justify-between gap-2">
+                    {m.sources && m.sources.length > 0 ? (
+                      <div className="flex flex-wrap items-center gap-1 min-w-0">
+                        {m.sources.slice(0, 2).map((s, idx) => {
+                          const isDb = s.source.includes("Database");
+                          return (
+                            <span
+                              key={`${m.id}-src-${idx}`}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-stone-100 text-stone-600 text-[9.5px] font-medium max-w-[165px] truncate"
+                              title={`${s.source}: ${s.title}`}
+                            >
+                              {isDb ? <Database size={9} className="text-[#1E3B2E] shrink-0" /> : <FileText size={9} className="text-[#8C4B31] shrink-0" />}
+                              <span className="truncate">{s.title}</span>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <span className="text-[9.5px] uppercase tracking-wider text-stone-400 font-semibold">
+                        Arenguade Concierge
+                      </span>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => speakText(m.id, m.content)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FAF7F2] hover:bg-[#E0B382]/20 border border-stone-200 text-[10px] font-semibold text-stone-700 hover:text-[#1E3B2E] cursor-pointer shrink-0 transition-colors"
+                      aria-label={speakingId === m.id ? "Stop speaking" : "Listen to reply"}
+                    >
+                      {speakingId === m.id ? <VolumeX size={10} /> : <Volume2 size={10} />}
+                      <span>{speakingId === m.id ? "Stop" : "Listen"}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
+
             {m.actions && m.actions.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 mt-1.5">
+              <div className="flex flex-wrap gap-1.5 mt-2 pl-8">
                 {m.actions.map((act) => (
                   <Link
                     key={act.href + act.label}
                     href={act.href}
                     onClick={() => !embedded && setOpen(false)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#8C4B31]/10 hover:bg-[#8C4B31] text-[#8C4B31] hover:text-white text-[11px] font-bold transition-colors"
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white hover:bg-[#1E3B2E] border border-[#E0B382]/60 text-[#1E3B2E] hover:text-white text-[11px] font-semibold shadow-2xs transition-all"
                   >
                     <span>{act.label}</span>
                     <ArrowRight size={11} />
@@ -419,29 +463,34 @@ export default function HelpAssistant({ embedded = false }: { embedded?: boolean
         ))}
 
         {sending && (
-          <div className="flex items-start">
-            <div className="bg-white border border-stone-200 rounded-2xl px-3.5 py-2 text-xs text-stone-500">
-              Thinking...
+          <div className="flex items-center gap-2 pl-8">
+            <div className="bg-white/95 border border-stone-200 rounded-2xl px-4 py-2.5 text-xs text-stone-500 shadow-xs flex items-center gap-2">
+              <span className="inline-flex gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#E0B382] animate-bounce" />
+                <span className="w-1.5 h-1.5 rounded-full bg-[#1E3B2E] animate-bounce [animation-delay:120ms]" />
+                <span className="w-1.5 h-1.5 rounded-full bg-[#8C4B31] animate-bounce [animation-delay:240ms]" />
+              </span>
+              <span className="text-[11px] italic">Checking records & docs...</span>
             </div>
           </div>
         )}
       </div>
 
-      {/* Quick Prompts */}
-      <div className="px-3 py-2 border-t border-stone-100 bg-white flex gap-1.5 overflow-x-auto shrink-0">
+      {/* Quick Inquiries Bar */}
+      <div className="px-3.5 py-2.5 border-t border-stone-200/70 bg-white/90 flex gap-1.5 overflow-x-auto shrink-0">
         {QUICK_PROMPTS[lang].map((prompt) => (
           <button
             key={prompt}
             type="button"
             onClick={() => sendMessage(prompt)}
-            className="shrink-0 text-[10px] font-semibold px-2.5 py-1 rounded-full bg-stone-100 hover:bg-stone-200 text-stone-700 transition-colors cursor-pointer"
+            className="shrink-0 text-[10.5px] font-semibold px-3 py-1.5 rounded-full bg-[#FAF7F2] hover:bg-[#1E3B2E] hover:text-white border border-stone-200/90 text-stone-700 transition-all cursor-pointer"
           >
             {prompt}
           </button>
         ))}
       </div>
 
-      {/* Input + Voice */}
+      {/* Composer + Voice Mic */}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -455,10 +504,10 @@ export default function HelpAssistant({ embedded = false }: { embedded?: boolean
             onClick={toggleVoiceInput}
             title={listening ? "Stop listening" : "Speak your question"}
             aria-label={listening ? "Stop voice input" : "Start voice input"}
-            className={`p-2.5 rounded-full transition-colors cursor-pointer shrink-0 ${
+            className={`p-2.5 rounded-full transition-all cursor-pointer shrink-0 border ${
               listening
-                ? "bg-red-600 text-white animate-pulse"
-                : "bg-stone-100 hover:bg-stone-200 text-stone-700"
+                ? "bg-red-600 border-red-600 text-white animate-pulse shadow-md"
+                : "bg-[#FAF7F2] border-stone-200 hover:border-[#1E3B2E] text-stone-700"
             }`}
           >
             {listening ? <MicOff size={14} /> : <Mic size={14} />}
@@ -469,12 +518,12 @@ export default function HelpAssistant({ embedded = false }: { embedded?: boolean
           value={input}
           onChange={(e) => setInput(e.target.value)}
           placeholder={listening ? "Listening..." : t.help_ai_placeholder}
-          className="flex-1 text-xs px-3.5 py-2.5 rounded-full bg-[#FAF7F2] border border-stone-300 focus:outline-none focus:ring-2 focus:ring-[#1E3B2E]/30 text-stone-900"
+          className="flex-1 text-xs px-4 py-2.5 rounded-full bg-[#FAF7F2] border border-stone-200 focus:outline-none focus:ring-2 focus:ring-[#1E3B2E]/25 focus:border-[#1E3B2E] text-stone-900 placeholder:text-stone-400"
         />
         <button
           type="submit"
           disabled={sending || !input.trim()}
-          className="px-3.5 py-2.5 rounded-full bg-[#1E3B2E] hover:bg-[#8C4B31] disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+          className="p-2.5 px-3.5 rounded-full bg-gradient-to-r from-[#1E3B2E] to-[#284E3D] hover:from-[#8C4B31] hover:to-[#A25A3C] disabled:opacity-45 text-[#FAF7F2] text-xs font-bold flex items-center gap-1 transition-all cursor-pointer shrink-0 shadow-sm"
           aria-label={t.help_ai_send}
         >
           <Send size={13} />
@@ -495,10 +544,10 @@ export default function HelpAssistant({ embedded = false }: { embedded?: boolean
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="flex items-center gap-2 px-4 py-3 rounded-full bg-[#1E3B2E] hover:bg-[#8C4B31] text-white shadow-xl border border-white/20 text-xs font-bold transition-all cursor-pointer"
+          className="group flex items-center gap-2.5 px-4 py-3 rounded-full bg-gradient-to-r from-[#162C22] via-[#1E3B2E] to-[#274B3A] hover:from-[#8C4B31] hover:to-[#A25A3C] text-[#FAF7F2] shadow-xl shadow-stone-950/25 border border-[#E0B382]/45 text-xs font-bold tracking-wide transition-all cursor-pointer"
           aria-label={t.help_ai_title}
         >
-          <Sparkles size={15} className="text-[#E0B382]" />
+          <Sparkles size={15} className="text-[#E0B382] group-hover:rotate-12 transition-transform" />
           <span className="hidden sm:inline">{t.help_ai_title}</span>
           <MessageCircle size={15} className="sm:hidden" />
         </button>

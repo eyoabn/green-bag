@@ -22,6 +22,7 @@ interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   actions?: Array<{ label: string; href: string }>;
+  sources?: Array<{ title: string; source: string; href?: string }>;
 }
 
 interface SpeechRecognitionAlternativeLike {
@@ -204,10 +205,12 @@ export default function HelpAssistant({ embedded = false }: { embedded?: boolean
         const data = await res.json();
         const replyText = data.reply || t.help_ai_welcome;
         const assistantId = `a-${nextIdRef.current++}`;
-        if (data.provider === "gemini" || data.provider === "openai") {
-          setAiModeLabel("Live AI Agent");
+        if (data.provider === "gemini-rag" || data.provider === "openai-rag") {
+          setAiModeLabel("RAG + Live LLM");
         } else if (data.fallbackReason) {
-          setAiModeLabel(`Guided (${data.fallbackReason})`);
+          setAiModeLabel(`RAG (${data.fallbackReason})`);
+        } else {
+          setAiModeLabel("RAG Mode");
         }
         setMessages((prev) => [
           ...prev,
@@ -216,6 +219,7 @@ export default function HelpAssistant({ embedded = false }: { embedded?: boolean
             role: "assistant",
             content: replyText,
             actions: Array.isArray(data.suggestedActions) ? data.suggestedActions : [],
+            sources: Array.isArray(data.retrievedSources) ? data.retrievedSources : [],
           },
         ]);
         if (autoSpeak || options?.viaVoice) {
@@ -376,11 +380,18 @@ export default function HelpAssistant({ embedded = false }: { embedded?: boolean
             >
               <p className="whitespace-pre-wrap">{m.content}</p>
               {m.role === "assistant" && (
-                <div className="mt-1.5 flex justify-end">
+                <div className="mt-1.5 flex items-center justify-between gap-2">
+                  {m.sources && m.sources.length > 0 ? (
+                    <span className="text-[9px] text-stone-400 truncate">
+                      Sources: {m.sources.map((s) => s.source.replace("Live Database · ", "DB: ").replace("Company Docs · ", "Doc: ")).join(" · ")}
+                    </span>
+                  ) : (
+                    <span />
+                  )}
                   <button
                     type="button"
                     onClick={() => speakText(m.id, m.content)}
-                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-stone-500 hover:text-[#1E3B2E] cursor-pointer"
+                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-stone-500 hover:text-[#1E3B2E] cursor-pointer shrink-0"
                     aria-label={speakingId === m.id ? "Stop speaking" : "Listen to reply"}
                   >
                     {speakingId === m.id ? <VolumeX size={11} /> : <Volume2 size={11} />}

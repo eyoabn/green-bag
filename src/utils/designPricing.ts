@@ -833,9 +833,19 @@ export function mergeStudioConfig(savedConfig?: any): StudioConfig {
     turnaround_options: Array.isArray(savedConfig.turnaround_options) && savedConfig.turnaround_options.length > 0
       ? savedConfig.turnaround_options
       : DEFAULT_STUDIO_CONFIG.turnaround_options,
-    product_types: Array.isArray(savedConfig.product_types) && savedConfig.product_types.length > 0
-      ? savedConfig.product_types
-      : DEFAULT_STUDIO_CONFIG.product_types,
+    product_types: (() => {
+      // Always guarantee the three base product types exist.
+      // Merge DB overrides on top of the defaults so a saved setting that
+      // accidentally omits a type never hides it from the studio.
+      const defaults = DEFAULT_STUDIO_CONFIG.product_types;
+      if (!Array.isArray(savedConfig.product_types) || savedConfig.product_types.length === 0) {
+        return defaults;
+      }
+      return defaults.map((def) => {
+        const saved = savedConfig.product_types.find((p: any) => p.id === def.id);
+        return saved ? { ...def, ...saved } : def;
+      });
+    })(),
     corrugated_config: {
       ...DEFAULT_STUDIO_CONFIG.corrugated_config,
       ...(savedConfig.corrugated_config || {}),
